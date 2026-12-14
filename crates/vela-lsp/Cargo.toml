@@ -1,0 +1,11 @@
+[package]
+name = "vela-lsp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio.workspace = true
+tower-lsp.workspace = true
+vela-base = { path = "../vela-base" }
+vela-lexer = { path = "../vela-lexer" }
+vela-shrubbery = { path = "../vela-shrubbery" }
