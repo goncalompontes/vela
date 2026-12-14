@@ -1,5 +1,6 @@
 use vela_base::{DiagSink, FileId, Interner};
 use vela_lexer::Lexer;
+use vela_macro::enforest;
 use vela_shrubbery::parse;
 
 fn main() {
@@ -7,9 +8,10 @@ fn main() {
     let interner = Interner::new();
     let mut diags = DiagSink::new();
     let tree = parse(Lexer::new(FileId(0), sample, &interner), &mut diags);
+    let output = enforest(tree, &interner, &mut diags);
     println!(
-        "velac v0.1.0: parsed {} top-level groups ({} errors)",
-        tree.top_groups.len(),
+        "velac v0.1.0: {} AST items ({} errors)",
+        output.unit.items.len(),
         diags.iter().count()
     );
 }
@@ -19,7 +21,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pipeline_parses_sample() {
+    fn pipeline_enforests_sample() {
         let interner = Interner::new();
         let mut diags = DiagSink::new();
         let tree = parse(
@@ -30,7 +32,12 @@ mod tests {
             ),
             &mut diags,
         );
-        assert!(!diags.has_errors());
-        assert_eq!(tree.top_groups.len(), 1);
+        let output = enforest(tree, &interner, &mut diags);
+        assert!(
+            !diags.has_errors(),
+            "unexpected diags: {:?}",
+            diags.into_vec()
+        );
+        assert_eq!(output.unit.items.len(), 1);
     }
 }
