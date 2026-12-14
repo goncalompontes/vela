@@ -1,0 +1,4 @@
+/target/
+/editors/zed-vela/target/
+node_modules/
+.DS_Store
