@@ -1,0 +1,10 @@
+[package]
+name = "vela-ast"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vela-base = { path = "../vela-base" }
+
+[lints]
+workspace = true

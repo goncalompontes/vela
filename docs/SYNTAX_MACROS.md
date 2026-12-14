@@ -76,9 +76,14 @@ Vela uses **Sets of Scopes** hygiene (Flatt 2016):
 Tier 1 macros use the same `::` static binding syntax and match over Shrubbery patterns:
 
 ```text
-// Declarative Tier 1 macro in `expr` space
+// Declarative Tier 1 macro in `expr` space (the default)
 unless :: macro ($cond: expr, $body: brace) {
     if !($cond) $body
+}
+
+// Explicit binding space: `macro expr`, `macro pat`, or `macro type`
+make_pair :: macro pat ($x: ident) {
+    (Some($x), None)
 }
 
 // Usage:
@@ -86,6 +91,17 @@ unless x == 0 {
     println("non-zero")
 }
 ```
+
+Macros are **ordinary static declarations in the namespace**, not textual
+substitutions. A macro binds a name in its declared binding space (`expr`,
+`pat`, or `type`, defaulting to `expr`), lives in the current lexical scope
+alongside functions/types/traits, and is resolved during enforestation by the
+same `(binding space, name, scope-set)` lookup as any other static binding.
+Shadowing and block-local scoping therefore work identically, and a macro
+bound in one binding space is never invoked from another one. Templates are
+compiled from the Shrubbery tree and instantiated as syntax objects with a
+fresh macro scope (hygiene), then re-enforested; invocations never splice raw
+text.
 
 ### Disambiguation Rules (LL(1))
 - `{ ... }` in `expr` space is **always** a block; anonymous structural record literals use `.{ x: 1, y: 2 }` and nominal structs use `Point.{ x: 1, y: 2 }`.

@@ -1,0 +1,13 @@
+[package]
+name = "vela-macro"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vela-base = { path = "../vela-base" }
+vela-lexer = { path = "../vela-lexer" }
+vela-shrubbery = { path = "../vela-shrubbery" }
+vela-ast = { path = "../vela-ast" }
+
+[lints]
+workspace = true

@@ -4,6 +4,8 @@ members = [
     "crates/vela-base",
     "crates/vela-lexer",
     "crates/vela-shrubbery",
+    "crates/vela-ast",
+    "crates/vela-macro",
     "crates/vela-lsp",
     "crates/velac",
     "editors/zed-vela",
@@ -17,6 +19,21 @@ edition = "2024"
 lasso = { version = "0.7", features = ["multi-threaded"] }
 logos = "0.14"
 chumsky = "0.9"
-rayon = "1.10"
 tower-lsp = "0.20"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+too_many_lines = "deny"
+too_many_arguments = "deny"
+manual_let_else = "deny"
+semicolon_if_nothing_returned = "deny"
+use_self = "deny"
+uninlined_format_args = "deny"
+match_same_arms = "deny"
+single_match_else = "deny"
+map_unwrap_or = "deny"
+redundant_closure_for_method_calls = "deny"
