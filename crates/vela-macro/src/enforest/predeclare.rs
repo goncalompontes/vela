@@ -17,6 +17,7 @@ use crate::template::{MacroDef, MacroId, MacroParam, ParamKind, compile_template
 pub(super) struct DeclHead {
     pub name: Symbol,
     pub name_id: ShrubId,
+    pub is_pub: bool,
     pub type_params: Vec<Symbol>,
     pub kind: Symbol,
     pub kind_pos: usize,
@@ -24,9 +25,18 @@ pub(super) struct DeclHead {
 
 impl<'a> Enforester<'a> {
     pub(super) fn decl_head(&self, items: &[ShrubId]) -> Option<DeclHead> {
-        let name_id = *items.first()?;
+        let mut pos = 0;
+        let mut is_pub = false;
+        if let Some(&first) = items.first()
+            && let Some(sym) = self.ident_symbol(first)
+            && self.interner.resolve(sym) == "pub"
+        {
+            is_pub = true;
+            pos = 1;
+        }
+        let name_id = *items.get(pos)?;
         let name = self.ident_symbol(name_id)?;
-        let (type_params, after_params) = self.scan_decl_type_params(items, 1)?;
+        let (type_params, after_params) = self.scan_decl_type_params(items, pos + 1)?;
         let colon_colon = *items.get(after_params)?;
         if !matches!(self.atom_kind(colon_colon), Some(TokenKind::ColonColon)) {
             return None;
@@ -36,6 +46,7 @@ impl<'a> Enforester<'a> {
         Some(DeclHead {
             name,
             name_id,
+            is_pub,
             type_params,
             kind,
             kind_pos: after_params + 2,
@@ -135,6 +146,7 @@ impl<'a> Enforester<'a> {
         let space_sym = self.interner.intern(space.as_str());
         let item = Item::Macro(MacroDecl {
             name: head.name,
+            is_pub: head.is_pub,
             space: space_sym,
             param_count: params.len(),
             span: self.merge_span(self.shrub_span(head.name_id), body_span),

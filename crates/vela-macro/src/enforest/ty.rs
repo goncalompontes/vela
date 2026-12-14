@@ -1,6 +1,6 @@
 //! Type-expression enforestation (binding space `type`).
 
-use vela_ast::{RowField, TypeExprId, TypeExprKind};
+use vela_ast::{Path, RefKind, RowField, TypeExprId, TypeExprKind};
 use vela_base::{Span, Symbol};
 use vela_lexer::{Token, TokenKind};
 use vela_shrubbery::{Delimiter, Group, ShrubF, ShrubId};
@@ -32,7 +32,7 @@ impl<'a> Enforester<'a> {
                 delim: Delimiter::Bracket,
                 groups,
                 span,
-            } => self.parse_variant_type(&groups, span),
+            } => self.parse_bracket_type(&groups, span),
             ShrubF::Delimited {
                 delim: Delimiter::Paren,
                 groups,
@@ -110,6 +110,47 @@ impl<'a> Enforester<'a> {
         }))
     }
 
+    fn parse_bracket_type(&mut self, groups: &[Group<ShrubId>], span: Span) -> TypeExprId {
+        if self.looks_like_variant_row(groups) {
+            return self.parse_variant_type(groups, span);
+        }
+        if groups.len() == 1 && !groups[0].items.is_empty() {
+            let mut inner = Cursor::new(&groups[0].items);
+            let elem = self.parse_type(&mut inner);
+            if !inner.at_end() {
+                let s = self.cursor_span(&inner, groups[0].span);
+                self.diag(s, "unexpected token in array type");
+            }
+            return self.ty(TypeExprKind::Array { elem, span });
+        }
+        self.diag(span, "expected array element type or variant row");
+        self.error_ty(span)
+    }
+
+    fn looks_like_variant_row(&self, groups: &[Group<ShrubId>]) -> bool {
+        if groups.len() > 1 {
+            return true;
+        }
+        let Some(group) = groups.first() else {
+            return false;
+        };
+        let mut items = group.items.iter();
+        while let Some(&id) = items.next() {
+            match self.atom_kind(id) {
+                Some(TokenKind::Pipe | TokenKind::DotDot) => return true,
+                Some(TokenKind::Ident(_)) => {
+                    if let Some(&next) = items.clone().next()
+                        && let Some((Delimiter::Paren, _, _)) = self.delimited_parts(next)
+                    {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn parse_variant_type(&mut self, groups: &[Group<ShrubId>], span: Span) -> TypeExprId {
         let (variants, rest) = self.parse_variant_fields(groups, span);
         self.ty(TypeExprKind::Variant {
@@ -136,14 +177,16 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_amp_type(&mut self, tok: Token, cur: &mut Cursor) -> TypeExprId {
-        let mutable = cur.peek().is_some_and(|id| self.is_ident(id, "mut"));
-        if mutable {
+        let kind = if cur.peek().is_some_and(|id| self.is_ident(id, "mut")) {
             cur.next();
-        }
+            RefKind::Mutable
+        } else {
+            RefKind::Shared
+        };
         let inner = self.parse_type(cur);
         let span = self.merge_span(tok.span, self.unit.types[inner].span());
         self.ty(TypeExprKind::Ref {
-            mutable,
+            kind,
             origin: None,
             inner,
             span,
@@ -160,22 +203,53 @@ impl<'a> Enforester<'a> {
         let text = self.interner.resolve(sym).to_string();
         match text.as_str() {
             "fn" => self.parse_fn_type(tok, cur),
-            "ref" | "mut" => self.parse_ref_keyword_type(tok, text == "mut", cur),
+            "ref" => self.parse_ref_keyword_type(tok, RefKind::Shared, cur),
+            "mut" => self.parse_ref_keyword_type(tok, RefKind::Mutable, cur),
+            "own" => self.parse_ref_keyword_type(tok, RefKind::Own, cur),
+            "out" => self.parse_ref_keyword_type(tok, RefKind::Out, cur),
             _ => {
-                if let Some(macro_id) = self.resolve_macro(BindingSpace::Type, shrub_id, sym) {
+                let has_path = matches!(
+                    cur.peek().and_then(|id| self.atom_kind(id)),
+                    Some(TokenKind::ColonColon)
+                );
+                if !has_path
+                    && let Some(macro_id) = self.resolve_macro(BindingSpace::Type, shrub_id, sym)
+                {
                     return self.expand_macro_ty(macro_id, tok.span, cur);
                 }
-                let args = self.parse_type_args(tok.span, cur);
-                let span = args.last().map_or(tok.span, |last| {
-                    self.merge_span(tok.span, self.unit.types[*last].span())
-                });
-                self.ty(TypeExprKind::Named {
-                    name: sym,
-                    args,
-                    span,
-                })
+                self.parse_named_type(tok, sym, cur)
             }
         }
+    }
+
+    fn parse_named_type(&mut self, tok: Token, sym: Symbol, cur: &mut Cursor) -> TypeExprId {
+        let mut segments = vec![sym];
+        let mut args = self.parse_type_args(tok.span, cur);
+        while matches!(
+            cur.peek().and_then(|id| self.atom_kind(id)),
+            Some(TokenKind::ColonColon)
+        ) {
+            cur.next();
+            let Some(next_id) = cur.next() else {
+                self.diag(tok.span, "expected path segment after `::`");
+                break;
+            };
+            let Some(next) = self.ident_symbol(next_id) else {
+                self.diag(self.shrub_span(next_id), "expected type name after `::`");
+                break;
+            };
+            segments.push(next);
+            let next_args = self.parse_type_args(tok.span, cur);
+            if !next_args.is_empty() {
+                args = next_args;
+            }
+        }
+        let span = self.cursor_span(cur, tok.span);
+        self.ty(TypeExprKind::Named {
+            path: Path::new(segments, span),
+            args,
+            span,
+        })
     }
 
     fn parse_fn_type(&mut self, tok: Token, cur: &mut Cursor) -> TypeExprId {
@@ -218,7 +292,7 @@ impl<'a> Enforester<'a> {
     fn parse_ref_keyword_type(
         &mut self,
         tok: Token,
-        mutable: bool,
+        kind: RefKind,
         cur: &mut Cursor,
     ) -> TypeExprId {
         let mut origin = None;
@@ -234,7 +308,7 @@ impl<'a> Enforester<'a> {
         let inner = self.parse_type(cur);
         let span = self.merge_span(tok.span, self.unit.types[inner].span());
         self.ty(TypeExprKind::Ref {
-            mutable,
+            kind,
             origin,
             inner,
             span,

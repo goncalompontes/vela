@@ -36,6 +36,7 @@ impl<'a> Enforester<'a> {
             "alias" => self.parse_alias_decl(&head, &mut cur, group_span),
             "trait" => self.parse_trait_decl(&head, &mut cur, group_span),
             "comptime" => self.parse_comptime_decl(&head, &mut cur, group_span),
+            "mod" => self.parse_mod_decl(&head, &mut cur, group_span),
             _ => {
                 self.diag(
                     group_span,
@@ -57,7 +58,13 @@ impl<'a> Enforester<'a> {
         group_span: Span,
     ) -> Item {
         let start_span = self.shrub_span(head.name_id);
-        let (more_tparams, params, ret, body, end_span) = self.parse_fn_parts(cur, start_span);
+        let parts = self.parse_fn_parts(cur, start_span);
+        let more_tparams = parts.more_type_params;
+        let params = parts.params;
+        let ret = parts.ret;
+        let where_bounds = parts.where_bounds;
+        let body = parts.body;
+        let end_span = parts.span;
         if !cur.at_end() {
             let span = self.cursor_span(cur, group_span);
             self.diag(span, "unexpected token after function body");
@@ -67,9 +74,11 @@ impl<'a> Enforester<'a> {
         let _ = items;
         Item::Fn(FnDecl {
             name: head.name,
+            is_pub: head.is_pub,
             type_params,
             params,
             ret,
+            where_bounds,
             body,
             span: self.merge_span(start_span, end_span),
         })
@@ -89,6 +98,7 @@ impl<'a> Enforester<'a> {
         let kind = self.parse_data_kind(delim, &groups, body_span);
         Item::Data(DataDecl {
             name: head.name,
+            is_pub: head.is_pub,
             type_params,
             kind,
             span: self.merge_span(self.shrub_span(head.name_id), body_span),
@@ -98,6 +108,7 @@ impl<'a> Enforester<'a> {
     fn empty_data_decl(&self, head: &DeclHead, type_params: Vec<Symbol>, span: Span) -> Item {
         Item::Data(DataDecl {
             name: head.name,
+            is_pub: head.is_pub,
             type_params,
             kind: DataKind::Tuple(Vec::new()),
             span,
@@ -177,6 +188,7 @@ impl<'a> Enforester<'a> {
         type_params.extend(extra);
         Item::Alias(AliasDecl {
             name: head.name,
+            is_pub: head.is_pub,
             type_params,
             ty,
             span: group_span,
@@ -201,6 +213,8 @@ impl<'a> Enforester<'a> {
             .collect();
         Item::Trait(TraitDecl {
             name: head.name,
+            is_pub: head.is_pub,
+            type_params: head.type_params.clone(),
             members,
             span: self.merge_span(self.shrub_span(head.name_id), body_span),
         })
@@ -209,6 +223,8 @@ impl<'a> Enforester<'a> {
     fn empty_trait_decl(&self, head: &DeclHead, span: Span) -> Item {
         Item::Trait(TraitDecl {
             name: head.name,
+            is_pub: head.is_pub,
+            type_params: head.type_params.clone(),
             members: Vec::new(),
             span,
         })
@@ -249,6 +265,7 @@ impl<'a> Enforester<'a> {
         }
         Item::Comptime(ComptimeDecl {
             name: head.name,
+            is_pub: head.is_pub,
             body,
             span: group_span,
         })

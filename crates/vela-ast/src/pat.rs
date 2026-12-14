@@ -4,6 +4,7 @@ use vela_base::scheme::FunctorRef;
 use vela_base::{Span, Symbol};
 
 use crate::ops::Literal;
+use crate::path::Path;
 use crate::phase::Phase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +60,7 @@ pub enum PatKind<A> {
         span: Span,
     },
     Variant {
-        name: Symbol,
+        path: Path,
         payload: Vec<A>,
         span: Span,
     },
@@ -121,11 +122,11 @@ impl<P: Phase, A> FunctorRef<A> for PatF<P, A> {
                 span: *span,
             },
             PatKind::Variant {
-                name,
+                path,
                 payload,
                 span,
             } => PatKind::Variant {
-                name: *name,
+                path: path.clone(),
                 payload: payload.iter().map(&mut f).collect(),
                 span: *span,
             },

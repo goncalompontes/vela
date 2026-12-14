@@ -1,6 +1,6 @@
 //! Pratt expression enforestation: prefix parsing and infix dispatch.
 
-use vela_ast::{ExprId, ExprKind, Literal, UnOp};
+use vela_ast::{ExprId, ExprKind, Literal, Path, UnOp};
 use vela_base::Span;
 use vela_lexer::{Token, TokenKind};
 use vela_shrubbery::{Delimiter, Group, ShrubF, ShrubId};
@@ -80,10 +80,7 @@ impl<'a> Enforester<'a> {
             Delimiter::Brace => self.parse_block_groups(span, groups),
             Delimiter::RecordBrace => self.parse_record_lit(None, span, groups),
             Delimiter::Paren => self.parse_paren_expr(span, groups),
-            Delimiter::Bracket => {
-                self.diag(span, "array literals are not supported yet");
-                self.error_expr(span)
-            }
+            Delimiter::Bracket => self.parse_array_lit(groups, span),
         }
     }
 
@@ -94,6 +91,7 @@ impl<'a> Enforester<'a> {
             TokenKind::String(sym) => self.literal(Literal::String(sym), tok.span),
             TokenKind::Char(ch) => self.literal(Literal::Char(ch), tok.span),
             TokenKind::Minus | TokenKind::Bang => self.parse_unary(tok, cur),
+            TokenKind::Star => self.parse_deref(tok, cur),
             TokenKind::Amp => self.parse_borrow(tok, cur),
             TokenKind::Ident(sym) => self.parse_ident_prefix(tok, sym, shrub_id, cur),
             _ => {
@@ -116,6 +114,35 @@ impl<'a> Enforester<'a> {
         let operand = self.parse_expr_bp(cur, 8);
         let span = self.merge_span(tok.span, self.unit.exprs[operand].span());
         self.expr(ExprKind::Unary { op, operand, span })
+    }
+
+    fn parse_deref(&mut self, tok: Token, cur: &mut Cursor) -> ExprId {
+        let operand = self.parse_expr_bp(cur, 8);
+        let span = self.merge_span(tok.span, self.unit.exprs[operand].span());
+        self.expr(ExprKind::Unary {
+            op: UnOp::Deref,
+            operand,
+            span,
+        })
+    }
+
+    fn parse_array_lit(&mut self, groups: &[Group<ShrubId>], span: Span) -> ExprId {
+        let elems = groups
+            .iter()
+            .filter_map(|group| {
+                let mut cur = Cursor::new(&group.items);
+                if cur.at_end() {
+                    return None;
+                }
+                let expr = self.parse_expr_bp(&mut cur, 0);
+                if !cur.at_end() {
+                    let s = self.cursor_span(&cur, group.span);
+                    self.diag(s, "unexpected token in array element");
+                }
+                Some(expr)
+            })
+            .collect();
+        self.expr(ExprKind::Array { elems, span })
     }
 
     fn parse_borrow(&mut self, tok: Token, cur: &mut Cursor) -> ExprId {
@@ -146,6 +173,11 @@ impl<'a> Enforester<'a> {
             "match" => self.parse_match(tok.span, cur),
             "return" => self.parse_return(tok.span, cur),
             "fn" => self.parse_lambda(tok.span, cur),
+            "while" => self.parse_while(tok.span, cur),
+            "loop" => self.parse_loop(tok.span, cur),
+            "for" => self.parse_for(tok.span, cur),
+            "break" => self.expr(ExprKind::Break { span: tok.span }),
+            "continue" => self.expr(ExprKind::Continue { span: tok.span }),
             "ref" | "mut" => {
                 let operand = self.parse_expr_bp(cur, 8);
                 let span = self.merge_span(tok.span, self.unit.exprs[operand].span());
@@ -156,12 +188,50 @@ impl<'a> Enforester<'a> {
                 })
             }
             _ => {
-                if let Some(macro_id) = self.resolve_macro(BindingSpace::Expr, shrub_id, sym) {
+                let has_path = matches!(
+                    cur.peek().and_then(|id| self.atom_kind(id)),
+                    Some(TokenKind::ColonColon)
+                );
+                if !has_path
+                    && let Some(macro_id) = self.resolve_macro(BindingSpace::Expr, shrub_id, sym)
+                {
                     return self.expand_macro_expr(macro_id, tok.span, cur);
+                }
+                if has_path {
+                    return self.parse_path_expr(tok, sym, cur);
                 }
                 self.resolved_ident_at(sym, shrub_id, tok.span)
             }
         }
+    }
+
+    fn parse_path_expr(
+        &mut self,
+        tok: Token,
+        first: vela_base::Symbol,
+        cur: &mut Cursor,
+    ) -> ExprId {
+        let mut segments = vec![first];
+        while matches!(
+            cur.peek().and_then(|id| self.atom_kind(id)),
+            Some(TokenKind::ColonColon)
+        ) {
+            cur.next();
+            let Some(next_id) = cur.next() else {
+                self.diag(tok.span, "expected path segment after `::`");
+                break;
+            };
+            let Some(next) = self.ident_symbol(next_id) else {
+                self.diag(self.shrub_span(next_id), "expected name after `::`");
+                break;
+            };
+            segments.push(next);
+        }
+        let span = self.cursor_span(cur, tok.span);
+        self.expr(ExprKind::Path {
+            path: Path::new(segments, span),
+            span,
+        })
     }
 
     fn parse_return(&mut self, span: Span, cur: &mut Cursor) -> ExprId {

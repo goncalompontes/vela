@@ -15,6 +15,7 @@ pub enum Literal {
 pub enum UnOp {
     Neg,
     Not,
+    Deref,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

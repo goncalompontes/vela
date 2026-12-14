@@ -10,7 +10,9 @@ mod expr;
 mod expr_control;
 mod expr_postfix;
 mod functions;
+mod impls;
 mod macros;
+mod modules;
 mod ops;
 mod pat;
 mod predeclare;
@@ -111,7 +113,7 @@ impl<'a> Enforester<'a> {
         }
     }
 
-    fn lower_top_group(
+    pub(super) fn lower_top_group(
         &mut self,
         idx: usize,
         group: &Group<ShrubId>,
@@ -119,6 +121,12 @@ impl<'a> Enforester<'a> {
     ) -> vela_ast::Item {
         if let Some(item) = predecl.get(&idx) {
             return item.clone();
+        }
+        if self.is_use_group(&group.items) {
+            return self.parse_use_decl(&group.items, group.span);
+        }
+        if self.is_impl_group(&group.items) {
+            return self.parse_impl_decl(&group.items, group.span);
         }
         if self.decl_head(&group.items).is_some() {
             self.parse_static_decl(&group.items, group.span)

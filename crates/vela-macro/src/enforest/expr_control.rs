@@ -147,14 +147,67 @@ impl<'a> Enforester<'a> {
         })
     }
 
-    pub(super) fn parse_lambda(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
-        let (_, params, ret, body, end_span) = self.parse_fn_parts(cur, span);
-        let body = body.unwrap_or_else(|| self.error_expr(end_span));
-        self.expr(ExprKind::Lambda {
-            params,
-            ret,
+    pub(super) fn parse_while(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
+        let cond = if cur.at_end() {
+            self.diag(span, "expected condition after `while`");
+            self.error_expr(span)
+        } else {
+            self.parse_expr_bp(cur, 0)
+        };
+        let body = self.parse_if_branch(span, cur, "`while` condition");
+        let end = self.unit.exprs[body].span();
+        self.expr(ExprKind::While {
+            cond,
             body,
-            span: self.merge_span(span, end_span),
+            span: self.merge_span(span, end),
+        })
+    }
+
+    pub(super) fn parse_loop(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
+        let body = self.parse_if_branch(span, cur, "`loop`");
+        let end = self.unit.exprs[body].span();
+        self.expr(ExprKind::Loop {
+            body,
+            span: self.merge_span(span, end),
+        })
+    }
+
+    pub(super) fn parse_for(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
+        let loop_scope = self.fresh_scope();
+        self.ambient.push(loop_scope);
+        let parsed = self.parse_pattern(cur);
+        if cur.peek().is_some_and(|id| self.is_ident(id, "in")) {
+            cur.next();
+        } else {
+            let s = self.cursor_span(cur, span);
+            self.diag(s, "expected `in` after `for` pattern");
+        }
+        let iter = if cur.at_end() {
+            self.diag(span, "expected iterable expression after `in`");
+            self.error_expr(span)
+        } else {
+            self.parse_expr_bp(cur, 0)
+        };
+        self.activate_pending(&parsed.binders);
+        let body = self.parse_if_branch(span, cur, "`for`");
+        self.ambient.pop();
+        let end = self.unit.exprs[body].span();
+        self.expr(ExprKind::For {
+            pat: parsed.id,
+            iter,
+            body,
+            span: self.merge_span(span, end),
+        })
+    }
+
+    pub(super) fn parse_lambda(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
+        let parts = self.parse_fn_parts(cur, span);
+        let body = parts.body.unwrap_or_else(|| self.error_expr(parts.span));
+        self.expr(ExprKind::Lambda {
+            params: parts.params,
+            ret: parts.ret,
+            body,
+            span: self.merge_span(span, parts.span),
         })
     }
 }

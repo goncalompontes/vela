@@ -1,6 +1,6 @@
 //! Postfix expressions, parenthesized expressions, and record literals.
 
-use vela_ast::{ExprId, ExprKind, FieldInit};
+use vela_ast::{ExprId, ExprKind, FieldInit, Path};
 use vela_base::Span;
 use vela_lexer::{Token, TokenKind};
 use vela_shrubbery::{Delimiter, Group, ShrubF, ShrubId};
@@ -39,7 +39,7 @@ impl<'a> Enforester<'a> {
 
     pub(super) fn parse_record_lit(
         &mut self,
-        path: Option<vela_base::Symbol>,
+        path: Option<Path>,
         span: Span,
         groups: &[Group<ShrubId>],
     ) -> ExprId {
@@ -167,11 +167,16 @@ impl<'a> Enforester<'a> {
         cur: &mut Cursor,
     ) -> ExprId {
         cur.next();
-        let path = if let ExprKind::Ident { name, .. } = self.unit.exprs[lhs].kind {
-            Some(name)
-        } else {
-            self.diag(span, "nominal record literal requires a type name");
-            None
+        let path = match &self.unit.exprs[lhs].kind {
+            ExprKind::Ident {
+                name,
+                span: ident_span,
+            } => Some(Path::single(*name, *ident_span)),
+            ExprKind::Path { path, .. } => Some(path.clone()),
+            _ => {
+                self.diag(span, "nominal record literal requires a type path");
+                None
+            }
         };
         self.parse_record_lit(path, span, groups)
     }

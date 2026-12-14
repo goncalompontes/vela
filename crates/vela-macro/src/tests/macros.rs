@@ -91,7 +91,8 @@ w := to_int
     };
     assert!(matches!(
         &out.unit.types[*ty].kind,
-        TypeExprKind::Named { name, .. } if interner.resolve(*name) == "i32"
+        TypeExprKind::Named { path, .. }
+            if path.last().is_some_and(|name| interner.resolve(name) == "i32")
     ));
 
     // `lit` expands in expression position.
@@ -104,7 +105,8 @@ w := to_int
     };
     assert!(matches!(
         &out.unit.types[*ty].kind,
-        TypeExprKind::Named { name, .. } if interner.resolve(*name) == "lit"
+        TypeExprKind::Named { path, .. }
+            if path.last().is_some_and(|name| interner.resolve(name) == "lit")
     ));
 
     // `to_int` does NOT expand in expression position: it is a plain identifier.
@@ -272,8 +274,9 @@ some_pat value := 0
     };
     assert!(matches!(
         &out.unit.pats[*pat].kind,
-        PatKind::Variant { name, payload, .. }
-            if interner.resolve(*name) == "Some" && payload.len() == 1
+        PatKind::Variant { path, payload, .. }
+            if path.last().is_some_and(|name| interner.resolve(name) == "Some")
+                && payload.len() == 1
     ));
 }
 

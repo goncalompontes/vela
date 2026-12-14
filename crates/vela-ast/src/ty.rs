@@ -3,7 +3,27 @@
 use vela_base::scheme::FunctorRef;
 use vela_base::{Span, Symbol};
 
+use crate::path::Path;
 use crate::phase::Phase;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RefKind {
+    Shared,
+    Mutable,
+    Own,
+    Out,
+}
+
+impl RefKind {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Shared => "ref",
+            Self::Mutable => "mut",
+            Self::Own => "own",
+            Self::Out => "out",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowField<A> {
@@ -47,12 +67,16 @@ pub enum TypeExprKind<A> {
         span: Span,
     },
     Named {
-        name: Symbol,
+        path: Path,
         args: Vec<A>,
         span: Span,
     },
     Tuple {
         elems: Vec<A>,
+        span: Span,
+    },
+    Array {
+        elem: A,
         span: Span,
     },
     Fn {
@@ -61,7 +85,7 @@ pub enum TypeExprKind<A> {
         span: Span,
     },
     Ref {
-        mutable: bool,
+        kind: RefKind,
         origin: Option<Symbol>,
         inner: A,
         span: Span,
@@ -85,6 +109,7 @@ impl<A> TypeExprKind<A> {
             | Self::Unit { span }
             | Self::Named { span, .. }
             | Self::Tuple { span, .. }
+            | Self::Array { span, .. }
             | Self::Fn { span, .. }
             | Self::Ref { span, .. }
             | Self::Record { span, .. }
@@ -100,13 +125,17 @@ impl<P: Phase, A> FunctorRef<A> for TypeExprF<P, A> {
         let kind = match &self.kind {
             TypeExprKind::Error { span } => TypeExprKind::Error { span: *span },
             TypeExprKind::Unit { span } => TypeExprKind::Unit { span: *span },
-            TypeExprKind::Named { name, args, span } => TypeExprKind::Named {
-                name: *name,
+            TypeExprKind::Named { path, args, span } => TypeExprKind::Named {
+                path: path.clone(),
                 args: args.iter().map(&mut f).collect(),
                 span: *span,
             },
             TypeExprKind::Tuple { elems, span } => TypeExprKind::Tuple {
                 elems: elems.iter().map(&mut f).collect(),
+                span: *span,
+            },
+            TypeExprKind::Array { elem, span } => TypeExprKind::Array {
+                elem: f(elem),
                 span: *span,
             },
             TypeExprKind::Fn { params, ret, span } => TypeExprKind::Fn {
@@ -115,12 +144,12 @@ impl<P: Phase, A> FunctorRef<A> for TypeExprF<P, A> {
                 span: *span,
             },
             TypeExprKind::Ref {
-                mutable,
+                kind,
                 origin,
                 inner,
                 span,
             } => TypeExprKind::Ref {
-                mutable: *mutable,
+                kind: *kind,
                 origin: *origin,
                 inner: f(inner),
                 span: *span,

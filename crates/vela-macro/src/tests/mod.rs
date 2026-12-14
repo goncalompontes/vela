@@ -1,5 +1,6 @@
 mod enforest;
 mod macros;
+mod syntax;
 
 use vela_ast::{ExprId, ExprKind, Item, Literal, PatKind, SourceUnit, Stmt, Untyped};
 use vela_base::{DiagSink, FileId, Interner, Symbol};

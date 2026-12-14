@@ -1,6 +1,6 @@
 //! Functions, blocks, and statement parsing.
 
-use vela_ast::{ExprId, ExprKind, Param, Stmt, TypeExprId};
+use vela_ast::{ExprId, ExprKind, Param, Stmt, TypeExprId, WhereBound};
 use vela_base::{Span, Symbol};
 use vela_lexer::TokenKind;
 use vela_shrubbery::{Delimiter, Group, ShrubId};
@@ -8,34 +8,94 @@ use vela_shrubbery::{Delimiter, Group, ShrubId};
 use super::syntax::Cursor;
 use super::{Enforester, PendingBinding};
 
+pub(super) struct FnParts {
+    pub more_type_params: Vec<Symbol>,
+    pub params: Vec<Param>,
+    pub ret: Option<TypeExprId>,
+    pub where_bounds: Vec<WhereBound>,
+    pub body: Option<ExprId>,
+    pub span: Span,
+}
+
 impl<'a> Enforester<'a> {
-    pub(super) fn parse_fn_parts(
-        &mut self,
-        cur: &mut Cursor,
-        start_span: Span,
-    ) -> (
-        Vec<Symbol>,
-        Vec<Param>,
-        Option<TypeExprId>,
-        Option<ExprId>,
-        Span,
-    ) {
+    pub(super) fn parse_fn_parts(&mut self, cur: &mut Cursor, start_span: Span) -> FnParts {
         let more_type_params = self.parse_type_params_cursor(cur);
         let fn_scope = self.fresh_scope();
         self.ambient.push(fn_scope);
         let (params, binders) = self.parse_fn_params(cur);
         self.activate_pending(&binders);
         let ret = self.parse_optional_ret(cur);
+        let where_bounds = self.parse_where_bounds(cur);
         let body = self.parse_fn_body(cur, start_span);
         let end_span = body.map_or(start_span, |id| self.unit.exprs[id].span());
         self.ambient.pop();
-        (
+        FnParts {
             more_type_params,
             params,
             ret,
+            where_bounds,
             body,
-            self.merge_span(start_span, end_span),
-        )
+            span: self.merge_span(start_span, end_span),
+        }
+    }
+
+    pub(super) fn parse_where_bounds(&mut self, cur: &mut Cursor) -> Vec<WhereBound> {
+        if !cur.peek().is_some_and(|id| self.is_ident(id, "where")) {
+            return Vec::new();
+        }
+        cur.next();
+        let mut bounds = Vec::new();
+        loop {
+            self.skip_commas(cur);
+            let Some(param_id) = cur.peek() else {
+                break;
+            };
+            let Some(param) = self.ident_symbol(param_id) else {
+                break;
+            };
+            cur.next();
+            if matches!(
+                cur.peek().and_then(|id| self.atom_kind(id)),
+                Some(TokenKind::Colon)
+            ) {
+                cur.next();
+            } else {
+                let s = self.cursor_span(cur, self.shrub_span(param_id));
+                self.diag(s, "expected `:` after where-clause parameter");
+                break;
+            }
+            let start = self.shrub_span(param_id);
+            let mut predicates = Vec::new();
+            if !cur.at_end() {
+                predicates.push(self.parse_type(cur));
+            } else {
+                self.diag(start, "expected trait bound after `:`");
+            }
+            while matches!(
+                cur.peek().and_then(|id| self.atom_kind(id)),
+                Some(TokenKind::Plus)
+            ) {
+                cur.next();
+                predicates.push(self.parse_type(cur));
+            }
+            let end = predicates
+                .last()
+                .map_or(start, |ty| self.unit.types[*ty].span());
+            bounds.push(WhereBound {
+                param,
+                bounds: predicates,
+                span: self.merge_span(start, end),
+            });
+            if matches!(
+                cur.peek().and_then(|id| self.atom_kind(id)),
+                Some(TokenKind::Comma)
+            ) {
+                cur.next();
+                continue;
+            }
+            break;
+        }
+        bounds
     }
 
     fn parse_optional_ret(&mut self, cur: &mut Cursor) -> Option<TypeExprId> {

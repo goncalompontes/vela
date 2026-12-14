@@ -40,7 +40,12 @@ total := add(1, double(2))
     let p_val = top_bind_value(&out.unit, "p", &interner).unwrap();
     match expr_kind(&out.unit, p_val) {
         ExprKind::RecordLit { path, fields, .. } => {
-            assert_eq!(path.map(|s| interner.resolve(s)), Some("Point"));
+            assert_eq!(
+                path.as_ref()
+                    .and_then(vela_ast::Path::last)
+                    .map(|s| interner.resolve(s)),
+                Some("Point")
+            );
             assert_eq!(fields.len(), 2);
         }
         other => panic!("expected record literal, got {other:?}"),

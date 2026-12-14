@@ -1,6 +1,6 @@
 //! Pattern enforestation (binding space `pat`).
 
-use vela_ast::{Literal, PatId, PatKind, RecordPatField};
+use vela_ast::{Literal, PatId, PatKind, Path, RecordPatField};
 use vela_base::{Span, Symbol};
 use vela_lexer::{Token, TokenKind};
 use vela_shrubbery::{Delimiter, Group, ShrubF, ShrubId};
@@ -247,29 +247,51 @@ impl<'a> Enforester<'a> {
         shrub_id: ShrubId,
         cur: &mut Cursor,
     ) -> ParsedPat {
-        if let Some(macro_id) = self.resolve_macro(BindingSpace::Pat, shrub_id, sym) {
+        let has_path = matches!(
+            cur.peek().and_then(|id| self.atom_kind(id)),
+            Some(TokenKind::ColonColon)
+        );
+        if !has_path && let Some(macro_id) = self.resolve_macro(BindingSpace::Pat, shrub_id, sym) {
             return self.expand_macro_pat(macro_id, tok.span, cur);
         }
+        let mut segments = vec![sym];
+        while matches!(
+            cur.peek().and_then(|id| self.atom_kind(id)),
+            Some(TokenKind::ColonColon)
+        ) {
+            cur.next();
+            let Some(next_id) = cur.next() else {
+                self.diag(tok.span, "expected path segment after `::`");
+                break;
+            };
+            let Some(next) = self.ident_symbol(next_id) else {
+                self.diag(self.shrub_span(next_id), "expected variant name after `::`");
+                break;
+            };
+            segments.push(next);
+        }
+        let path_span = self.cursor_span(cur, tok.span);
+        let path = Path::new(segments, path_span);
         if let Some(next_id) = cur.peek()
-            && let Some((Delimiter::Paren, groups, _)) = self.delimited_parts(next_id)
+            && let Some((Delimiter::Paren, groups, paren_span)) = self.delimited_parts(next_id)
         {
             cur.next();
             let (payload, binders) = self.parse_variant_payload_patterns(&groups);
             return ParsedPat {
                 id: self.pat(PatKind::Variant {
-                    name: sym,
+                    path,
                     payload,
-                    span: tok.span,
+                    span: self.merge_span(path_span, paren_span),
                 }),
                 binders,
             };
         }
-        if self.variant_name_is_upper(sym) {
+        if !path.is_single() || self.variant_name_is_upper(sym) {
             return ParsedPat {
                 id: self.pat(PatKind::Variant {
-                    name: sym,
+                    path,
                     payload: Vec::new(),
-                    span: tok.span,
+                    span: path_span,
                 }),
                 binders: Vec::new(),
             };
