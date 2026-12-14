@@ -19,10 +19,12 @@
 - [Tier 1 Syntax, Enforestation, & Hygienic Macros](docs/SYNTAX_MACROS.md)
 - [Type System, Row Unification, & Tier 2 Staging](docs/TYPE_SYSTEM.md)
 - [Ownership, Destructive Moves, & MIR Borrow Checking](docs/OWNERSHIP_MIR.md)
+- [Code Style Guide](docs/STYLE.md)
 
 ## Building
 
 ```bash
 cargo build
 cargo test
+./scripts/check-style.sh   # rustfmt, file/function style limits, clippy, tests
 ```

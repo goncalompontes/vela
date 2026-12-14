@@ -7,3 +7,6 @@ edition.workspace = true
 chumsky.workspace = true
 vela-base = { path = "../vela-base" }
 vela-lexer = { path = "../vela-lexer" }
+
+[lints]
+workspace = true

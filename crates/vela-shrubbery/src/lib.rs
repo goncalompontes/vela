@@ -40,8 +40,8 @@ impl<A> FunctorRef<A> for ShrubF<A> {
 
     fn fmap_ref<B>(&self, mut f: impl FnMut(&A) -> B) -> Self::Mapped<B> {
         match self {
-            ShrubF::Atom(tok) => ShrubF::Atom(*tok),
-            ShrubF::Delimited {
+            Self::Atom(tok) => ShrubF::Atom(*tok),
+            Self::Delimited {
                 delim,
                 groups,
                 span,
@@ -56,7 +56,7 @@ impl<A> FunctorRef<A> for ShrubF<A> {
                     .collect(),
                 span: *span,
             },
-            ShrubF::Error(span) => ShrubF::Error(*span),
+            Self::Error(span) => ShrubF::Error(*span),
         }
     }
 }
@@ -114,136 +114,171 @@ where
     }
 }
 
-fn to_span(file: FileId, r: std::ops::Range<usize>) -> Span {
-    Span::new(file, r.start as u32, r.end as u32)
+fn to_span(file: FileId, range: std::ops::Range<usize>) -> Span {
+    Span::new(file, range.start as u32, range.end as u32)
+}
+
+#[derive(Clone, Copy)]
+struct ParserCtx<'a> {
+    file: FileId,
+    arena: &'a RefCell<Arena<ShrubId, ShrubF<ShrubId>>>,
+}
+
+impl<'a> ParserCtx<'a> {
+    fn is_sep(
+        self,
+        allow_newline: bool,
+    ) -> impl Parser<Token, (), Error = Simple<Token>> + Clone + 'a {
+        filter(move |tok: &Token| match tok.kind {
+            TokenKind::Comma | TokenKind::Semicolon => true,
+            TokenKind::Newline => allow_newline,
+            _ => false,
+        })
+        .ignored()
+    }
+
+    fn skip_newlines(self) -> impl Parser<Token, (), Error = Simple<Token>> + Clone + 'a {
+        filter(|tok: &Token| tok.kind == TokenKind::Newline)
+            .repeated()
+            .ignored()
+    }
+
+    fn tok_kind(
+        self,
+        kind: TokenKind,
+    ) -> impl Parser<Token, (), Error = Simple<Token>> + Clone + 'a {
+        filter(move |tok: &Token| tok.kind == kind).ignored()
+    }
+
+    fn atom(self) -> impl Parser<Token, ShrubId, Error = Simple<Token>> + 'a {
+        filter(|tok: &Token| {
+            !matches!(
+                tok.kind,
+                TokenKind::LParen
+                    | TokenKind::RParen
+                    | TokenKind::LBracket
+                    | TokenKind::RBracket
+                    | TokenKind::LBrace
+                    | TokenKind::RBrace
+                    | TokenKind::DotLBrace
+                    | TokenKind::Comma
+                    | TokenKind::Semicolon
+                    | TokenKind::Newline
+                    | TokenKind::Eof
+            )
+        })
+        .map(move |tok: Token| {
+            let node = if tok.kind == TokenKind::Error {
+                ShrubF::Error(tok.span)
+            } else {
+                ShrubF::Atom(tok)
+            };
+            self.arena.borrow_mut().push(node)
+        })
+    }
+
+    fn group_list<P>(
+        self,
+        shrub: P,
+        allow_newline: bool,
+    ) -> impl Parser<Token, Vec<Group<ShrubId>>, Error = Simple<Token>> + 'a
+    where
+        P: Parser<Token, ShrubId, Error = Simple<Token>> + Clone + 'a,
+    {
+        let leading = if allow_newline {
+            self.is_sep(true).repeated().ignored().boxed()
+        } else {
+            self.skip_newlines().boxed()
+        };
+        let item = if allow_newline {
+            shrub.clone().boxed()
+        } else {
+            shrub.clone().padded_by(self.skip_newlines()).boxed()
+        };
+        let single_group = item
+            .repeated()
+            .at_least(1)
+            .map_with_span(move |items, r| Group {
+                items,
+                span: to_span(self.file, r),
+            });
+        let trailing = if allow_newline {
+            empty().boxed()
+        } else {
+            self.skip_newlines().boxed()
+        };
+        leading
+            .ignore_then(
+                single_group
+                    .separated_by(self.is_sep(allow_newline).repeated().at_least(1))
+                    .allow_trailing(),
+            )
+            .then_ignore(trailing)
+            .or_not()
+            .map(Option::unwrap_or_default)
+    }
+
+    fn delimited<P>(
+        self,
+        open: TokenKind,
+        close: TokenKind,
+        delim: Delimiter,
+        allow_newline: bool,
+        shrub: P,
+    ) -> impl Parser<Token, ShrubId, Error = Simple<Token>> + 'a
+    where
+        P: Parser<Token, ShrubId, Error = Simple<Token>> + Clone + 'a,
+    {
+        self.tok_kind(open)
+            .ignore_then(self.group_list(shrub, allow_newline))
+            .then_ignore(self.tok_kind(close))
+            .map_with_span(move |groups, r| {
+                self.arena.borrow_mut().push(ShrubF::Delimited {
+                    delim,
+                    groups,
+                    span: to_span(self.file, r),
+                })
+            })
+    }
 }
 
 fn shrubbery_parser<'a>(
     file: FileId,
     arena: &'a RefCell<Arena<ShrubId, ShrubF<ShrubId>>>,
 ) -> impl Parser<Token, Vec<Group<ShrubId>>, Error = Simple<Token>> + 'a {
-    let is_sep = |allow_newline: bool| {
-        filter(move |t: &Token| match t.kind {
-            TokenKind::Comma | TokenKind::Semicolon => true,
-            TokenKind::Newline => allow_newline,
-            _ => false,
-        })
-        .ignored()
-    };
-
-    let skip_newlines = filter(|t: &Token| t.kind == TokenKind::Newline)
-        .repeated()
-        .ignored();
-
-    let is_atom = filter(|t: &Token| {
-        !matches!(
-            t.kind,
-            TokenKind::LParen
-                | TokenKind::RParen
-                | TokenKind::LBracket
-                | TokenKind::RBracket
-                | TokenKind::LBrace
-                | TokenKind::RBrace
-                | TokenKind::DotLBrace
-                | TokenKind::Comma
-                | TokenKind::Semicolon
-                | TokenKind::Newline
-                | TokenKind::Eof
-        )
-    });
-
-    let tok_kind = |kind: TokenKind| filter(move |t: &Token| t.kind == kind).ignored();
-
+    let ctx = ParserCtx { file, arena };
     let shrub = recursive(|shrub| {
-        let group_list = |allow_newline: bool| {
-            let leading = if allow_newline {
-                is_sep(true).repeated().ignored().boxed()
-            } else {
-                skip_newlines.clone().boxed()
-            };
-            let item = if allow_newline {
-                shrub.clone().boxed()
-            } else {
-                shrub.clone().padded_by(skip_newlines.clone()).boxed()
-            };
-            let single_group = item
-                .repeated()
-                .at_least(1)
-                .map_with_span(move |items, r| Group {
-                    items,
-                    span: to_span(file, r),
-                });
-
-            leading
-                .ignore_then(
-                    single_group
-                        .separated_by(is_sep(allow_newline).repeated().at_least(1))
-                        .allow_trailing(),
-                )
-                .then_ignore(if allow_newline {
-                    empty().boxed()
-                } else {
-                    skip_newlines.clone().boxed()
-                })
-                .or_not()
-                .map(Option::unwrap_or_default)
-        };
-
-        let atom = is_atom.map(move |tok| {
-            if tok.kind == TokenKind::Error {
-                arena.borrow_mut().push(ShrubF::Error(tok.span))
-            } else {
-                arena.borrow_mut().push(ShrubF::Atom(tok))
-            }
-        });
-
-        let paren = tok_kind(TokenKind::LParen)
-            .ignore_then(group_list(false))
-            .then_ignore(tok_kind(TokenKind::RParen))
-            .map_with_span(move |groups, r| {
-                arena.borrow_mut().push(ShrubF::Delimited {
-                    delim: Delimiter::Paren,
-                    groups,
-                    span: to_span(file, r),
-                })
-            });
-
-        let bracket = tok_kind(TokenKind::LBracket)
-            .ignore_then(group_list(false))
-            .then_ignore(tok_kind(TokenKind::RBracket))
-            .map_with_span(move |groups, r| {
-                arena.borrow_mut().push(ShrubF::Delimited {
-                    delim: Delimiter::Bracket,
-                    groups,
-                    span: to_span(file, r),
-                })
-            });
-
-        let brace = tok_kind(TokenKind::LBrace)
-            .ignore_then(group_list(true))
-            .then_ignore(tok_kind(TokenKind::RBrace))
-            .map_with_span(move |groups, r| {
-                arena.borrow_mut().push(ShrubF::Delimited {
-                    delim: Delimiter::Brace,
-                    groups,
-                    span: to_span(file, r),
-                })
-            });
-
-        let record_brace = tok_kind(TokenKind::DotLBrace)
-            .ignore_then(group_list(false))
-            .then_ignore(tok_kind(TokenKind::RBrace))
-            .map_with_span(move |groups, r| {
-                arena.borrow_mut().push(ShrubF::Delimited {
-                    delim: Delimiter::RecordBrace,
-                    groups,
-                    span: to_span(file, r),
-                })
-            });
-
+        let atom = ctx.atom();
+        let paren = ctx.delimited(
+            TokenKind::LParen,
+            TokenKind::RParen,
+            Delimiter::Paren,
+            false,
+            shrub.clone(),
+        );
+        let bracket = ctx.delimited(
+            TokenKind::LBracket,
+            TokenKind::RBracket,
+            Delimiter::Bracket,
+            false,
+            shrub.clone(),
+        );
+        let brace = ctx.delimited(
+            TokenKind::LBrace,
+            TokenKind::RBrace,
+            Delimiter::Brace,
+            true,
+            shrub.clone(),
+        );
+        let record_brace = ctx.delimited(
+            TokenKind::DotLBrace,
+            TokenKind::RBrace,
+            Delimiter::RecordBrace,
+            false,
+            shrub.clone(),
+        );
         choice((paren, bracket, brace, record_brace, atom))
     });
-
     let top_group = shrub
         .repeated()
         .at_least(1)
@@ -251,63 +286,15 @@ fn shrubbery_parser<'a>(
             items,
             span: to_span(file, r),
         });
-
-    is_sep(true)
+    ctx.is_sep(true)
         .repeated()
         .ignore_then(
             top_group
-                .separated_by(is_sep(true).repeated().at_least(1))
+                .separated_by(ctx.is_sep(true).repeated().at_least(1))
                 .allow_trailing(),
         )
         .then_ignore(end())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vela_base::{Interner, cata};
-    use vela_lexer::Lexer;
-
-    #[test]
-    fn parse_unified_vela_and_fold_with_cata() {
-        let src = "\
-Point :: data { x: f64, y: f64 }
-add :: fn(a: i32, b: i32) -> i32 {
-    return a + b
-}
-p := Point.{ x: 1.0, y: 2.0 }
-";
-        let interner = Interner::new();
-        let mut diags = DiagSink::new();
-        let lexer = Lexer::new(FileId(0), src, &interner);
-        let tree = parse(lexer, &mut diags);
-
-        assert!(!diags.has_errors(), "unexpected diags: {:?}", diags.into_vec());
-        assert_eq!(tree.top_groups.len(), 3);
-
-        let mut total_atoms = 0usize;
-        for g in &tree.top_groups {
-            for &id in &g.items {
-                total_atoms += cata(&tree.arena, id, &mut |layer| match layer {
-                    ShrubF::Atom(_) => 1,
-                    ShrubF::Delimited { groups, .. } => {
-                        groups.iter().flat_map(|cg| cg.items.iter()).sum()
-                    }
-                    ShrubF::Error(_) => 0,
-                });
-            }
-        }
-        assert!(total_atoms > 20);
-    }
-
-    #[test]
-    fn recovers_from_unclosed_delimiter() {
-        let src = "x := (1 + 2";
-        let interner = Interner::new();
-        let mut diags = DiagSink::new();
-        let lexer = Lexer::new(FileId(0), src, &interner);
-        let _tree = parse(lexer, &mut diags);
-
-        assert!(diags.has_errors());
-    }
-}
+mod tests;

@@ -217,6 +217,112 @@ impl<'src, 'ctx> Lexer<'src, 'ctx> {
     }
 }
 
+impl<'src, 'ctx> Lexer<'src, 'ctx> {
+    fn eof_token(&mut self) -> Token {
+        self.eof_emitted = true;
+        let end = self.src.len() as u32;
+        Token {
+            kind: TokenKind::Eof,
+            span: Span::new(self.file, end, end),
+        }
+    }
+
+    fn span_for(&self, range: &std::ops::Range<usize>) -> Span {
+        Span::new(self.file, range.start as u32, range.end as u32)
+    }
+
+    fn lex_ok(&self, raw: RawToken, range: std::ops::Range<usize>) -> Result<Token, Diag> {
+        let span = self.span_for(&range);
+        let slice = &self.src[range];
+        let kind = match raw {
+            RawToken::BlockCommentError => {
+                return Err(Diag::error(span, "unterminated block comment"));
+            }
+            RawToken::Ident => TokenKind::Ident(self.interner.intern(slice)),
+            RawToken::Float => self.lex_float(slice),
+            RawToken::Int => self.lex_int(slice, span)?,
+            RawToken::String => self.lex_string(slice),
+            RawToken::Char => self.lex_char(slice),
+            punct => self.punct_kind(punct),
+        };
+        Ok(Token { kind, span })
+    }
+
+    fn lex_float(&self, slice: &str) -> TokenKind {
+        let sym = if slice.contains('_') {
+            self.interner.intern(&slice.replace('_', ""))
+        } else {
+            self.interner.intern(slice)
+        };
+        TokenKind::Float(sym)
+    }
+
+    fn lex_int(&self, slice: &str, span: Span) -> Result<TokenKind, Diag> {
+        slice
+            .replace('_', "")
+            .parse::<i64>()
+            .map(TokenKind::Int)
+            .map_err(|_| Diag::error(span, "integer literal out of range"))
+    }
+
+    fn lex_string(&self, slice: &str) -> TokenKind {
+        let inner = &slice[1..slice.len() - 1];
+        TokenKind::String(self.interner.intern(&unescape(inner)))
+    }
+
+    fn lex_char(&self, slice: &str) -> TokenKind {
+        let inner = &slice[1..slice.len() - 1];
+        let ch = unescape(inner).chars().next().unwrap_or('\0');
+        TokenKind::Char(ch)
+    }
+
+    fn punct_kind(&self, raw: RawToken) -> TokenKind {
+        match raw {
+            RawToken::LParen => TokenKind::LParen,
+            RawToken::RParen => TokenKind::RParen,
+            RawToken::LBracket => TokenKind::LBracket,
+            RawToken::RBracket => TokenKind::RBracket,
+            RawToken::LBrace => TokenKind::LBrace,
+            RawToken::RBrace => TokenKind::RBrace,
+            RawToken::DotLBrace => TokenKind::DotLBrace,
+            RawToken::Comma => TokenKind::Comma,
+            RawToken::Semicolon => TokenKind::Semicolon,
+            RawToken::Newline => TokenKind::Newline,
+            RawToken::ColonColon => TokenKind::ColonColon,
+            RawToken::ColonEq => TokenKind::ColonEq,
+            RawToken::Colon => TokenKind::Colon,
+            RawToken::DotDot => TokenKind::DotDot,
+            RawToken::Dot => TokenKind::Dot,
+            RawToken::Arrow => TokenKind::Arrow,
+            RawToken::FatArrow => TokenKind::FatArrow,
+            RawToken::EqEq => TokenKind::EqEq,
+            RawToken::Eq => TokenKind::Eq,
+            RawToken::BangEq => TokenKind::BangEq,
+            RawToken::Bang => TokenKind::Bang,
+            RawToken::LtEq => TokenKind::LtEq,
+            RawToken::Lt => TokenKind::Lt,
+            RawToken::GtEq => TokenKind::GtEq,
+            RawToken::Gt => TokenKind::Gt,
+            RawToken::AndAnd => TokenKind::AndAnd,
+            RawToken::Amp => TokenKind::Amp,
+            RawToken::OrOr => TokenKind::OrOr,
+            RawToken::PipeGt => TokenKind::PipeGt,
+            RawToken::Pipe => TokenKind::Pipe,
+            RawToken::PlusEq => TokenKind::PlusEq,
+            RawToken::Plus => TokenKind::Plus,
+            RawToken::MinusEq => TokenKind::MinusEq,
+            RawToken::Minus => TokenKind::Minus,
+            RawToken::StarEq => TokenKind::StarEq,
+            RawToken::Star => TokenKind::Star,
+            RawToken::SlashEq => TokenKind::SlashEq,
+            RawToken::Slash => TokenKind::Slash,
+            RawToken::At => TokenKind::At,
+            RawToken::Dollar => TokenKind::Dollar,
+            _ => TokenKind::Error,
+        }
+    }
+}
+
 impl Iterator for Lexer<'_, '_> {
     type Item = Result<Token, Diag>;
 
@@ -225,94 +331,13 @@ impl Iterator for Lexer<'_, '_> {
             return None;
         }
         match self.inner.next() {
-            None => {
-                self.eof_emitted = true;
-                let end = self.src.len() as u32;
-                Some(Ok(Token {
-                    kind: TokenKind::Eof,
-                    span: Span::new(self.file, end, end),
-                }))
-            }
+            None => Some(Ok(self.eof_token())),
             Some((Err(()), range)) => {
-                let span = Span::new(self.file, range.start as u32, range.end as u32);
+                let span = self.span_for(&range);
                 let bad = &self.src[range];
                 Some(Err(Diag::error(span, format!("unexpected token `{bad}`"))))
             }
-            Some((Ok(raw), range)) => {
-                let span = Span::new(self.file, range.start as u32, range.end as u32);
-                let slice = &self.src[range];
-                let kind = match raw {
-                    RawToken::BlockCommentError => {
-                        return Some(Err(Diag::error(span, "unterminated block comment")));
-                    }
-                    RawToken::Ident => TokenKind::Ident(self.interner.intern(slice)),
-                    RawToken::Float => {
-                        let sym = if slice.contains('_') {
-                            self.interner.intern(&slice.replace('_', ""))
-                        } else {
-                            self.interner.intern(slice)
-                        };
-                        TokenKind::Float(sym)
-                    }
-                    RawToken::Int => match slice.replace('_', "").parse::<i64>() {
-                        Ok(v) => TokenKind::Int(v),
-                        Err(_) => {
-                            return Some(Err(Diag::error(span, "integer literal out of range")));
-                        }
-                    },
-                    RawToken::String => {
-                        let inner = &slice[1..slice.len() - 1];
-                        let sym = self.interner.intern(&unescape(inner));
-                        TokenKind::String(sym)
-                    }
-                    RawToken::Char => {
-                        let inner = &slice[1..slice.len() - 1];
-                        let ch = unescape(inner).chars().next().unwrap_or('\0');
-                        TokenKind::Char(ch)
-                    }
-                    RawToken::LParen => TokenKind::LParen,
-                    RawToken::RParen => TokenKind::RParen,
-                    RawToken::LBracket => TokenKind::LBracket,
-                    RawToken::RBracket => TokenKind::RBracket,
-                    RawToken::LBrace => TokenKind::LBrace,
-                    RawToken::RBrace => TokenKind::RBrace,
-                    RawToken::DotLBrace => TokenKind::DotLBrace,
-                    RawToken::Comma => TokenKind::Comma,
-                    RawToken::Semicolon => TokenKind::Semicolon,
-                    RawToken::Newline => TokenKind::Newline,
-                    RawToken::ColonColon => TokenKind::ColonColon,
-                    RawToken::ColonEq => TokenKind::ColonEq,
-                    RawToken::Colon => TokenKind::Colon,
-                    RawToken::DotDot => TokenKind::DotDot,
-                    RawToken::Dot => TokenKind::Dot,
-                    RawToken::Arrow => TokenKind::Arrow,
-                    RawToken::FatArrow => TokenKind::FatArrow,
-                    RawToken::EqEq => TokenKind::EqEq,
-                    RawToken::Eq => TokenKind::Eq,
-                    RawToken::BangEq => TokenKind::BangEq,
-                    RawToken::Bang => TokenKind::Bang,
-                    RawToken::LtEq => TokenKind::LtEq,
-                    RawToken::Lt => TokenKind::Lt,
-                    RawToken::GtEq => TokenKind::GtEq,
-                    RawToken::Gt => TokenKind::Gt,
-                    RawToken::AndAnd => TokenKind::AndAnd,
-                    RawToken::Amp => TokenKind::Amp,
-                    RawToken::OrOr => TokenKind::OrOr,
-                    RawToken::PipeGt => TokenKind::PipeGt,
-                    RawToken::Pipe => TokenKind::Pipe,
-                    RawToken::PlusEq => TokenKind::PlusEq,
-                    RawToken::Plus => TokenKind::Plus,
-                    RawToken::MinusEq => TokenKind::MinusEq,
-                    RawToken::Minus => TokenKind::Minus,
-                    RawToken::StarEq => TokenKind::StarEq,
-                    RawToken::Star => TokenKind::Star,
-                    RawToken::SlashEq => TokenKind::SlashEq,
-                    RawToken::Slash => TokenKind::Slash,
-                    RawToken::At => TokenKind::At,
-                    RawToken::Dollar => TokenKind::Dollar,
-                };
-                Some(Ok(Token { kind, span }))
-            }
+            Some((Ok(raw), range)) => Some(self.lex_ok(raw, range)),
         }
     }
 }
@@ -340,32 +365,4 @@ fn unescape(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lex_unified_binding_and_record() {
-        let src = "Point :: data { x: f64 }\np := Point.{ x: 1.5 }";
-        let interner = Interner::new();
-        let tokens: Vec<_> = Lexer::new(FileId(0), src, &interner)
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-
-        assert_eq!(tokens[1].kind, TokenKind::ColonColon);
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::DotLBrace));
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::ColonEq));
-        let expected_float = interner.intern("1.5");
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::Float(expected_float)));
-        assert_eq!(tokens.last().unwrap().kind, TokenKind::Eof);
-    }
-
-    #[test]
-    fn lex_recovers_from_invalid_token() {
-        let src = "\"oops";
-        let interner = Interner::new();
-        let items: Vec<_> = Lexer::new(FileId(0), src, &interner).collect();
-
-        assert!(items[0].is_err());
-        assert_eq!(items.last().unwrap().as_ref().unwrap().kind, TokenKind::Eof);
-    }
-}
+mod tests;
