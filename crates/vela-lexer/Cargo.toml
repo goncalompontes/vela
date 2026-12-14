@@ -1,0 +1,8 @@
+[package]
+name = "vela-lexer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+logos.workspace = true
+vela-base = { path = "../vela-base" }
