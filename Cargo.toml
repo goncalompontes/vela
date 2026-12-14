@@ -6,6 +6,7 @@ members = [
     "crates/vela-shrubbery",
     "crates/vela-ast",
     "crates/vela-macro",
+    "crates/vela-inspect",
     "crates/vela-lsp",
     "crates/velac",
     "editors/zed-vela",
@@ -21,6 +22,7 @@ logos = "0.14"
 chumsky = "0.9"
 tower-lsp = "0.20"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
+serde_json = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

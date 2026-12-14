@@ -1,0 +1,102 @@
+//! Running the Vela front-end (lexer -> Shrubbery -> AST) and retaining all
+//! intermediate results for inspection.
+
+use serde_json::Value;
+use vela_base::{Diag, DiagSink, FileId, Interner, Severity, Symbol};
+use vela_lexer::{Lexer, Token};
+use vela_macro::EnforestOutput;
+use vela_shrubbery::{ShrubberyTree, parse};
+
+use crate::layout::SourceLayout;
+use crate::{dot, json, text};
+
+pub struct Analysis {
+    pub source: String,
+    pub interner: Interner<Symbol>,
+    pub tokens: Vec<Token>,
+    pub shrub: ShrubberyTree,
+    pub enforest: EnforestOutput,
+    pub diagnostics: Vec<Diag>,
+}
+
+impl Analysis {
+    /// Run the full front-end over `source`, preserving tokens, Shrubbery tree,
+    /// enforested AST, and every diagnostic.
+    pub fn analyze(source: &str) -> Self {
+        let interner = Interner::new();
+        let mut diags = DiagSink::new();
+        let lexed: Vec<_> = Lexer::new(FileId(0), source, &interner).collect();
+        let tokens = lexed
+            .iter()
+            .filter_map(|item| item.as_ref().ok().copied())
+            .collect();
+        let tree = parse(lexed.into_iter(), &mut diags);
+        let shrub = tree.clone();
+        let enforest = vela_macro::enforest(tree, &interner, &mut diags);
+        Self {
+            source: source.to_owned(),
+            interner,
+            tokens,
+            shrub,
+            enforest,
+            diagnostics: diags.into_vec(),
+        }
+    }
+
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|diag| diag.severity == Severity::Error)
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.diagnostics
+            .iter()
+            .filter(|diag| diag.severity == Severity::Error)
+            .count()
+    }
+
+    pub fn tokens_text(&self) -> String {
+        text::tokens(self)
+    }
+
+    pub fn shrub_text(&self) -> String {
+        text::shrub(self)
+    }
+
+    pub fn ast_text(&self) -> String {
+        text::ast(self)
+    }
+
+    pub fn tokens_json(&self) -> Value {
+        let layout = SourceLayout::new(&self.source);
+        Value::Array(json::tokens(self, &layout))
+    }
+
+    pub fn shrub_json(&self) -> Value {
+        let layout = SourceLayout::new(&self.source);
+        json::shrub_tree(self, &layout)
+    }
+
+    pub fn ast_json(&self) -> Value {
+        let layout = SourceLayout::new(&self.source);
+        json::ast_tree(self, &layout)
+    }
+
+    pub fn shrub_dot(&self) -> String {
+        dot::shrub(self)
+    }
+
+    pub fn ast_dot(&self) -> String {
+        dot::ast(self)
+    }
+
+    pub fn highlights(&self) -> Vec<crate::semantic::Highlight> {
+        crate::semantic::highlights(self)
+    }
+
+    pub fn to_json(&self) -> Value {
+        let layout = SourceLayout::new(&self.source);
+        json::analysis(self, &layout)
+    }
+}

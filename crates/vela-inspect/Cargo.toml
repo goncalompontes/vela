@@ -1,0 +1,15 @@
+[package]
+name = "vela-inspect"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vela-base = { path = "../vela-base" }
+vela-lexer = { path = "../vela-lexer" }
+vela-shrubbery = { path = "../vela-shrubbery" }
+vela-ast = { path = "../vela-ast" }
+vela-macro = { path = "../vela-macro" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

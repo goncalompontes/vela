@@ -1007,6 +1007,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vela-inspect"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vela-ast",
+ "vela-base",
+ "vela-lexer",
+ "vela-macro",
+ "vela-shrubbery",
+]
+
+[[package]]
 name = "vela-lexer"
 version = "0.1.0"
 dependencies = [
@@ -1021,9 +1033,7 @@ dependencies = [
  "tokio",
  "tower-lsp",
  "vela-base",
- "vela-lexer",
- "vela-macro",
- "vela-shrubbery",
+ "vela-inspect",
 ]
 
 [[package]]
@@ -1049,7 +1059,9 @@ dependencies = [
 name = "velac"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "vela-base",
+ "vela-inspect",
  "vela-lexer",
  "vela-macro",
  "vela-shrubbery",
