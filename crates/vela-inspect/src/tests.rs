@@ -114,10 +114,10 @@ fn highlights_cover_keywords_types_functions_properties_and_comments() {
     let src = "\
 // top comment
 Point :: data { x: f64, y: f64 }
-add :: fn(a: i32, b: i32) -> i32 => a + b
+add :: fn(a: f64, b: f64) -> f64 => a + b
 p := Point.{ x: 1.0, y: 2.0 }
 msg := \"hi\"
-total := add(p.x, 2)
+total := add(p.x, 2.0)
 ";
     let analysis = Analysis::analyze(src);
     assert!(!analysis.has_errors(), "diags: {:?}", analysis.diagnostics);
@@ -141,10 +141,13 @@ total := add(p.x, 2)
     assert_eq!(at(src.find("f64").unwrap()), Some(HighlightKind::Type));
     assert_eq!(at(src.find("add").unwrap()), Some(HighlightKind::Function));
     assert_eq!(
-        at(src.find("a: i32").unwrap()),
+        at(src.find("a: f64").unwrap()),
         Some(HighlightKind::Variable)
     );
-    assert_eq!(at(src.find("i32").unwrap()), Some(HighlightKind::Type));
+    assert_eq!(
+        at(src.find("-> f64").unwrap() + 3),
+        Some(HighlightKind::Type)
+    );
     assert_eq!(at(src.find("1.0").unwrap()), Some(HighlightKind::Number));
     assert_eq!(at(src.find("\"hi\"").unwrap()), Some(HighlightKind::String));
     assert_eq!(at(src.find(":=").unwrap()), Some(HighlightKind::Operator));
@@ -204,9 +207,9 @@ unless x == 0 {
 fn hover_and_definition_resolve_variables_functions_fields_and_macros() {
     let src = "\
 Point :: data { x: f64, y: f64 }
-add :: fn(a: i32, b: i32) -> i32 => a + b
+add :: fn(a: f64, b: f64) -> f64 => a + b
 p := Point.{ x: 1.0, y: 2.0 }
-total := add(p.x, 2)
+total := add(p.x, 2.0)
 ";
     let analysis = Analysis::analyze(src);
     let p_ref = src.rfind("p.x").unwrap() as u32;
@@ -223,7 +226,7 @@ total := add(p.x, 2)
 
     let call = src.rfind("add(").unwrap() as u32;
     let fn_hover = semantic::hover(&analysis, call).expect("fn hover");
-    assert!(fn_hover.markdown.contains("fn add(a: i32, b: i32) -> i32"));
+    assert!(fn_hover.markdown.contains("fn add(a: f64, b: f64) -> f64"));
     let fn_def = semantic::definition(&analysis, call).expect("fn def");
     assert_eq!(&src[fn_def.start as usize..fn_def.end as usize], "add");
 

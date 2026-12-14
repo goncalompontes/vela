@@ -78,7 +78,12 @@ fn collect_item(analysis: &Analysis, item: &Item, entries: &mut Vec<DeclEntry>) 
             members: Vec::new(),
         }),
         Item::Stmt(Stmt::Item { item, .. }) => collect_item(analysis, item, entries),
-        Item::Stmt(_) | Item::Error { .. } => {}
+        Item::Mod(decl) => {
+            for nested in &decl.items {
+                collect_item(analysis, nested, entries);
+            }
+        }
+        Item::Impl(_) | Item::Use(_) | Item::Stmt(_) | Item::Error { .. } => {}
     }
 }
 

@@ -1,8 +1,8 @@
 //! AST walking that overrides lexical highlight guesses with resolved roles.
 
-use vela_ast::{
-    DataKind, ExprId, ExprKind, Item, Param, PatId, PatKind, Stmt, TypeExprId, TypeExprKind,
-};
+mod patterns;
+
+use vela_ast::{DataKind, ExprId, ExprKind, FnDecl, Item, Param, Path, Stmt};
 use vela_base::Symbol;
 
 use super::HighlightKind;
@@ -21,17 +21,17 @@ impl Highlighter<'_> {
             return;
         }
         match item {
-            Item::Fn(decl) => {
-                self.mark_span(decl.span, decl.name, HighlightKind::Function, false);
-                self.mark_type_params(decl.span, &decl.type_params);
-                for param in &decl.params {
-                    self.walk_param(param, depth);
+            Item::Fn(decl) => self.walk_fn_decl(decl, depth),
+            Item::Impl(decl) => self.walk_impl(decl, depth),
+            Item::Mod(decl) => {
+                for nested in &decl.items {
+                    self.walk_item(nested, depth + 1);
                 }
-                if let Some(ret) = decl.ret {
-                    self.walk_ty(ret, depth + 1);
-                }
-                if let Some(body) = decl.body {
-                    self.walk_expr(body, depth + 1);
+            }
+            Item::Use(decl) => {
+                self.mark_path(&decl.prefix, HighlightKind::Type);
+                for item in &decl.items {
+                    self.mark_span(item.span, item.name, HighlightKind::Type, false);
                 }
             }
             Item::Data(decl) => {
@@ -90,6 +90,48 @@ impl Highlighter<'_> {
         }
     }
 
+    fn walk_fn_decl(&mut self, decl: &FnDecl, depth: u32) {
+        self.mark_span(decl.span, decl.name, HighlightKind::Function, false);
+        self.mark_type_params(decl.span, &decl.type_params);
+        for param in &decl.params {
+            self.walk_param(param, depth);
+        }
+        if let Some(ret) = decl.ret {
+            self.walk_ty(ret, depth + 1);
+        }
+        for bound in &decl.where_bounds {
+            self.mark_span(bound.span, bound.param, HighlightKind::Type, false);
+            for &ty in &bound.bounds {
+                self.walk_ty(ty, depth + 1);
+            }
+        }
+        if let Some(body) = decl.body {
+            self.walk_expr(body, depth + 1);
+        }
+    }
+
+    fn walk_impl(&mut self, decl: &vela_ast::ImplDecl, depth: u32) {
+        if let Some(path) = &decl.trait_path {
+            self.mark_path(path, HighlightKind::Type);
+        }
+        self.walk_ty(decl.self_ty, depth + 1);
+        for bound in &decl.where_bounds {
+            self.mark_span(bound.span, bound.param, HighlightKind::Type, false);
+            for &ty in &bound.bounds {
+                self.walk_ty(ty, depth + 1);
+            }
+        }
+        for member in &decl.members {
+            self.walk_fn_decl(member, depth + 1);
+        }
+    }
+
+    fn mark_path(&mut self, path: &Path, kind: HighlightKind) {
+        for &segment in &path.segments {
+            self.mark_span(path.span, segment, kind, false);
+        }
+    }
+
     fn mark_type_params(&mut self, span: vela_base::Span, params: &[Symbol]) {
         for &param in params {
             self.mark_span(span, param, HighlightKind::Type, false);
@@ -124,7 +166,12 @@ impl Highlighter<'_> {
         let kind = self.analysis.enforest.unit.expr(id).kind.clone();
         match &kind {
             ExprKind::Ident { name, span } => self.mark_ident_expr(id, *name, *span),
-            ExprKind::Literal { .. } | ExprKind::Unit { .. } | ExprKind::Error { .. } => {}
+            ExprKind::Literal { .. }
+            | ExprKind::Unit { .. }
+            | ExprKind::Error { .. }
+            | ExprKind::Break { .. }
+            | ExprKind::Continue { .. } => {}
+            ExprKind::Path { path, .. } => self.mark_path(path, HighlightKind::Type),
             ExprKind::Call { .. }
             | ExprKind::Index { .. }
             | ExprKind::Field { .. }
@@ -135,8 +182,14 @@ impl Highlighter<'_> {
             ExprKind::Block { .. }
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
-            | ExprKind::Return { .. } => self.walk_expr_control(&kind, depth),
-            ExprKind::RecordLit { .. } | ExprKind::Tuple { .. } | ExprKind::Lambda { .. } => {
+            | ExprKind::Return { .. }
+            | ExprKind::While { .. }
+            | ExprKind::Loop { .. }
+            | ExprKind::For { .. } => self.walk_expr_control(&kind, depth),
+            ExprKind::RecordLit { .. }
+            | ExprKind::Tuple { .. }
+            | ExprKind::Array { .. }
+            | ExprKind::Lambda { .. } => {
                 self.walk_expr_data(&kind, depth);
             }
         }
@@ -234,6 +287,18 @@ impl Highlighter<'_> {
             ExprKind::Return {
                 value: Some(value), ..
             } => self.walk_expr(*value, depth + 1),
+            ExprKind::While { cond, body, .. } => {
+                self.walk_expr(*cond, depth + 1);
+                self.walk_expr(*body, depth + 1);
+            }
+            ExprKind::Loop { body, .. } => self.walk_expr(*body, depth + 1),
+            ExprKind::For {
+                pat, iter, body, ..
+            } => {
+                self.walk_expr(*iter, depth + 1);
+                self.walk_pat(*pat, depth + 1);
+                self.walk_expr(*body, depth + 1);
+            }
             _ => {}
         }
     }
@@ -241,15 +306,16 @@ impl Highlighter<'_> {
     fn walk_expr_data(&mut self, kind: &ExprKind<ExprId>, depth: u32) {
         match kind {
             ExprKind::RecordLit { path, fields, span } => {
+                let _ = span;
                 if let Some(path) = path {
-                    self.mark_span(*span, *path, HighlightKind::Type, false);
+                    self.mark_path(path, HighlightKind::Type);
                 }
                 for field in fields {
                     self.mark_span(field.span, field.name, HighlightKind::Property, false);
                     self.walk_expr(field.value, depth + 1);
                 }
             }
-            ExprKind::Tuple { elems, .. } => {
+            ExprKind::Tuple { elems, .. } | ExprKind::Array { elems, .. } => {
                 for &elem in elems {
                     self.walk_expr(elem, depth + 1);
                 }
@@ -266,112 +332,6 @@ impl Highlighter<'_> {
                 self.walk_expr(*body, depth + 1);
             }
             _ => {}
-        }
-    }
-
-    fn walk_pat(&mut self, id: PatId, depth: u32) {
-        if depth > 128 {
-            return;
-        }
-        let kind = self.analysis.enforest.unit.pat(id).kind.clone();
-        match &kind {
-            PatKind::Binding { name, span, .. } | PatKind::Rest { name, span } => {
-                self.mark_span(*span, *name, HighlightKind::Variable, false);
-            }
-            PatKind::Tuple { elems, .. } => {
-                for &elem in elems {
-                    self.walk_pat(elem, depth + 1);
-                }
-            }
-            PatKind::Record {
-                fields, rest, span, ..
-            } => {
-                for field in fields {
-                    self.mark_span(field.span, field.name, HighlightKind::Property, false);
-                    self.walk_pat(field.pat, depth + 1);
-                }
-                if let Some(rest) = rest {
-                    self.mark_span(*span, *rest, HighlightKind::Variable, true);
-                }
-            }
-            PatKind::Variant {
-                name,
-                payload,
-                span,
-                ..
-            } => {
-                self.mark_span(*span, *name, HighlightKind::EnumMember, false);
-                for &elem in payload {
-                    self.walk_pat(elem, depth + 1);
-                }
-            }
-            PatKind::Error { .. } | PatKind::Wildcard { .. } | PatKind::Literal { .. } => {}
-        }
-    }
-
-    fn walk_ty(&mut self, id: TypeExprId, depth: u32) {
-        if depth > 128 {
-            return;
-        }
-        let kind = self.analysis.enforest.unit.ty(id).kind.clone();
-        match &kind {
-            TypeExprKind::Named { name, args, span } => {
-                self.mark_span(*span, *name, HighlightKind::Type, false);
-                for &arg in args {
-                    self.walk_ty(arg, depth + 1);
-                }
-            }
-            TypeExprKind::Tuple { elems, .. } => {
-                for &elem in elems {
-                    self.walk_ty(elem, depth + 1);
-                }
-            }
-            TypeExprKind::Fn { params, ret, .. } => {
-                for &param in params {
-                    self.walk_ty(param, depth + 1);
-                }
-                if let Some(ret) = ret {
-                    self.walk_ty(*ret, depth + 1);
-                }
-            }
-            TypeExprKind::Ref {
-                origin,
-                inner,
-                span,
-                ..
-            } => {
-                if let Some(origin) = origin {
-                    self.mark_span(*span, *origin, HighlightKind::Variable, false);
-                }
-                self.walk_ty(*inner, depth + 1);
-            }
-            TypeExprKind::Record {
-                fields, rest, span, ..
-            } => {
-                for field in fields {
-                    self.mark_span(field.span, field.name, HighlightKind::Property, false);
-                    self.walk_ty(field.ty, depth + 1);
-                }
-                if let Some(rest) = rest {
-                    self.mark_span(*span, *rest, HighlightKind::Variable, true);
-                }
-            }
-            TypeExprKind::Variant {
-                variants,
-                rest,
-                span,
-            } => {
-                for variant in variants {
-                    self.mark_span(variant.span, variant.name, HighlightKind::EnumMember, false);
-                    for &ty in &variant.payload {
-                        self.walk_ty(ty, depth + 1);
-                    }
-                }
-                if let Some(rest) = rest {
-                    self.mark_span(*span, *rest, HighlightKind::Variable, true);
-                }
-            }
-            TypeExprKind::Error { .. } | TypeExprKind::Unit { .. } => {}
         }
     }
 }

@@ -1,4 +1,7 @@
-use vela_ast::{AliasDecl, DataDecl, DataKind, ExprId, FnDecl, Item, Param, Stmt, TraitDecl};
+use vela_ast::{
+    AliasDecl, DataDecl, DataKind, ExprId, FnDecl, ImplDecl, Item, ModDecl, Param, Stmt, TraitDecl,
+    UseDecl,
+};
 use vela_base::Symbol;
 
 use crate::render;
@@ -13,6 +16,9 @@ impl<'a> AstPrinter<'a> {
             Item::Data(decl) => self.data_decl(&prefix, decl, depth),
             Item::Alias(decl) => self.alias_decl(&prefix, decl, depth),
             Item::Trait(decl) => self.trait_decl(&prefix, decl, depth),
+            Item::Impl(decl) => self.impl_decl(&prefix, decl, depth),
+            Item::Mod(decl) => self.mod_decl(&prefix, decl, depth),
+            Item::Use(decl) => self.use_decl(&prefix, decl, depth),
             Item::Macro(decl) => {
                 let line = format!(
                     "{prefix} Macro {} (space {}, {} params) {}",
@@ -139,12 +145,71 @@ impl<'a> AstPrinter<'a> {
             self.span_str(decl.span)
         );
         self.line(depth, &header);
+        if !decl.type_params.is_empty() {
+            let params = self.symbol_list(&decl.type_params);
+            self.line_fmt(depth + 1, format_args!("type_params: {params}"));
+        }
         for member in &decl.members {
             let name = self.sym(member.name).to_owned();
             let ty = render::ty(self.analysis, member.ty, 0);
             let span = self.span_str(member.span);
             self.line_fmt(depth + 1, format_args!("member {name}: {ty} {span}"));
         }
+    }
+
+    fn impl_decl(&mut self, prefix: &str, decl: &ImplDecl, depth: usize) {
+        let trait_part = decl.trait_path.as_ref().map_or_else(String::new, |path| {
+            format!("{} for ", render::path(self.analysis, path))
+        });
+        let self_ty = render::ty(self.analysis, decl.self_ty, 0);
+        let header = format!(
+            "{prefix} Impl {trait_part}{self_ty} {}",
+            self.span_str(decl.span)
+        );
+        self.line(depth, &header);
+        for member in &decl.members {
+            self.fn_decl("method:", member, depth + 1);
+        }
+    }
+
+    fn mod_decl(&mut self, prefix: &str, decl: &ModDecl, depth: usize) {
+        let file = decl
+            .file
+            .map_or_else(String::new, |file| format!(" file {:?}", self.sym(file)));
+        let line = format!(
+            "{prefix} Mod {}{file} {}",
+            self.sym(decl.name),
+            self.span_str(decl.span)
+        );
+        self.line(depth, &line);
+        for nested in &decl.items {
+            self.item(None, nested, depth + 1);
+        }
+    }
+
+    fn use_decl(&mut self, prefix: &str, decl: &UseDecl, depth: usize) {
+        let base = render::path(self.analysis, &decl.prefix);
+        let items = decl
+            .items
+            .iter()
+            .map(|item| {
+                let name = self.sym(item.name);
+                match item.alias {
+                    Some(alias) => format!("{name} as {}", self.sym(alias)),
+                    None => name.to_owned(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let target = if base.is_empty() {
+            items
+        } else if items.is_empty() {
+            base
+        } else {
+            format!("{base}.{{ {items} }}")
+        };
+        let line = format!("{prefix} Use {target} {}", self.span_str(decl.span));
+        self.line(depth, &line);
     }
 
     fn symbol_list(&self, symbols: &[Symbol]) -> String {

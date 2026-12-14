@@ -9,6 +9,7 @@ use crate::pipeline::Analysis;
 use crate::render;
 
 mod expr;
+mod expr_data;
 
 use expr::expr_node;
 
@@ -32,6 +33,9 @@ fn item_node(analysis: &Analysis, layout: &SourceLayout, item: &Item, depth: u32
         Item::Data(decl) => data_node(analysis, layout, decl, depth),
         Item::Alias(decl) => alias_node(analysis, layout, decl, depth),
         Item::Trait(decl) => trait_node(analysis, layout, decl),
+        Item::Impl(decl) => impl_node(analysis, layout, decl, depth),
+        Item::Mod(decl) => mod_node(analysis, layout, decl, depth),
+        Item::Use(decl) => use_node(analysis, layout, decl),
         Item::Macro(decl) => {
             let label = format!(
                 "macro {} [{}] ({} params)",
@@ -61,6 +65,58 @@ fn item_node(analysis: &Analysis, layout: &SourceLayout, item: &Item, depth: u32
             node("ItemError", label, Some(*span), Vec::new(), layout)
         }
     }
+}
+
+fn impl_node(
+    analysis: &Analysis,
+    layout: &SourceLayout,
+    decl: &vela_ast::ImplDecl,
+    depth: u32,
+) -> Value {
+    let trait_part = decl.trait_path.as_ref().map_or_else(String::new, |path| {
+        format!("{} for ", render::path(analysis, path))
+    });
+    let self_ty = render::ty(analysis, decl.self_ty, 0);
+    let mut children = vec![type_node(analysis, layout, decl.self_ty, depth + 1)];
+    for member in &decl.members {
+        children.push(fn_node(analysis, layout, member, depth + 1));
+    }
+    let label = format!("impl {trait_part}{self_ty}");
+    node("ImplDecl", label, Some(decl.span), children, layout)
+}
+
+fn mod_node(
+    analysis: &Analysis,
+    layout: &SourceLayout,
+    decl: &vela_ast::ModDecl,
+    depth: u32,
+) -> Value {
+    let children = decl
+        .items
+        .iter()
+        .map(|item| item_node(analysis, layout, item, depth + 1))
+        .collect();
+    let file = decl.file.map_or_else(String::new, |file| {
+        format!(" ({})", render::sym(analysis, file))
+    });
+    let label = format!("mod {}{file}", render::sym(analysis, decl.name));
+    node("ModDecl", label, Some(decl.span), children, layout)
+}
+
+fn use_node(analysis: &Analysis, layout: &SourceLayout, decl: &vela_ast::UseDecl) -> Value {
+    let base = render::path(analysis, &decl.prefix);
+    let items = decl
+        .items
+        .iter()
+        .map(|item| render::sym(analysis, item.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let label = if base.is_empty() {
+        items
+    } else {
+        format!("{base}.{{ {items} }}")
+    };
+    node("UseDecl", label, Some(decl.span), Vec::new(), layout)
 }
 
 fn fn_node(

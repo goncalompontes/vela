@@ -41,7 +41,7 @@ fn analyzes_valid_and_invalid_documents() {
 
 #[test]
 fn highlights_builtin_types_comments_and_operators() {
-    let src = "// top comment\nx := 1 + 2.5\n/* nested\n   /* block */ comment */\nok := true\n";
+    let src = "// top comment\nx := 1 + 2\n/* nested\n   /* block */ comment */\nok := true\n";
     let analysis = Analysis::analyze(src);
     assert!(diagnostics(&analysis).is_empty());
     let decoded = decode_tokens(&semantic_tokens(&analysis));
@@ -101,9 +101,9 @@ unless x == 0 {
 #[test]
 fn hover_definition_symbols_and_completions_are_mapped() {
     let src = "\
-Point :: data { x: f64, y: f64 }
+Point :: data { x: i32, y: i32 }
 add :: fn(a: i32, b: i32) -> i32 => a + b
-p := Point.{ x: 1.0, y: 2.0 }
+p := Point.{ x: 1, y: 2 }
 total := add(p.x, 2)
 ";
     let analysis = Analysis::analyze(src);

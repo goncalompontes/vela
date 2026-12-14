@@ -32,6 +32,14 @@ impl<'a> AstPrinter<'a> {
                 self.line_fmt(depth, format_args!("e{} Ident {name}{suffix} {span}", id.0));
             }
             ExprKind::Unit { .. } => self.line_fmt(depth, format_args!("e{} Unit {span}", id.0)),
+            ExprKind::Path { path, .. } => {
+                let path = render::path(self.analysis, path);
+                self.line_fmt(depth, format_args!("e{} Path {path} {span}", id.0));
+            }
+            ExprKind::Break { .. } => self.line_fmt(depth, format_args!("e{} Break {span}", id.0)),
+            ExprKind::Continue { .. } => {
+                self.line_fmt(depth, format_args!("e{} Continue {span}", id.0));
+            }
             ExprKind::Call { .. }
             | ExprKind::Index { .. }
             | ExprKind::Field { .. }
@@ -42,8 +50,14 @@ impl<'a> AstPrinter<'a> {
             ExprKind::Block { .. }
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
-            | ExprKind::Return { .. } => self.control_expr(id, &kind, &span, depth),
-            ExprKind::RecordLit { .. } | ExprKind::Tuple { .. } | ExprKind::Lambda { .. } => {
+            | ExprKind::Return { .. }
+            | ExprKind::While { .. }
+            | ExprKind::Loop { .. }
+            | ExprKind::For { .. } => self.control_expr(id, &kind, &span, depth),
+            ExprKind::RecordLit { .. }
+            | ExprKind::Tuple { .. }
+            | ExprKind::Array { .. }
+            | ExprKind::Lambda { .. } => {
                 self.data_expr(id, &kind, &span, depth);
             }
         }
@@ -150,6 +164,23 @@ impl<'a> AstPrinter<'a> {
                     self.slot_expr("value", *value, depth + 1);
                 }
             }
+            ExprKind::While { cond, body, .. } => {
+                self.line_fmt(depth, format_args!("e{} While {span}", id.0));
+                self.slot_expr("cond", *cond, depth + 1);
+                self.slot_expr("body", *body, depth + 1);
+            }
+            ExprKind::Loop { body, .. } => {
+                self.line_fmt(depth, format_args!("e{} Loop {span}", id.0));
+                self.slot_expr("body", *body, depth + 1);
+            }
+            ExprKind::For {
+                pat, iter, body, ..
+            } => {
+                let pattern = render::pat(self.analysis, *pat, 0);
+                self.line_fmt(depth, format_args!("e{} For ({pattern}) {span}", id.0));
+                self.slot_expr("iter", *iter, depth + 1);
+                self.slot_expr("body", *body, depth + 1);
+            }
             _ => {}
         }
     }
@@ -157,7 +188,9 @@ impl<'a> AstPrinter<'a> {
     fn data_expr(&mut self, id: ExprId, kind: &ExprKind<ExprId>, span: &str, depth: usize) {
         match kind {
             ExprKind::RecordLit { path, fields, .. } => {
-                let path = path.map_or_else(String::new, |symbol| format!(" {}", self.sym(symbol)));
+                let path = path.as_ref().map_or_else(String::new, |path| {
+                    format!(" {}", render::path(self.analysis, path))
+                });
                 self.line_fmt(
                     depth,
                     format_args!("e{} RecordLit{path} ({} fields) {span}", id.0, fields.len()),
@@ -168,10 +201,15 @@ impl<'a> AstPrinter<'a> {
                     self.expr(field.value, depth + 2);
                 }
             }
-            ExprKind::Tuple { elems, .. } => {
+            ExprKind::Tuple { elems, .. } | ExprKind::Array { elems, .. } => {
+                let label = if matches!(kind, ExprKind::Array { .. }) {
+                    "Array"
+                } else {
+                    "Tuple"
+                };
                 self.line_fmt(
                     depth,
-                    format_args!("e{} Tuple ({} elems) {span}", id.0, elems.len()),
+                    format_args!("e{} {label} ({} elems) {span}", id.0, elems.len()),
                 );
                 for (index, &elem) in elems.iter().enumerate() {
                     let role = format!("elem {index}");

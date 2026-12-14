@@ -6,9 +6,9 @@ use crate::layout::SourceLayout;
 use crate::pipeline::Analysis;
 use crate::render;
 
-use super::{MAX_DEPTH, node, params_label, pattern_node, slot, stmt_node};
+use super::{MAX_DEPTH, node, pattern_node, slot, stmt_node};
 
-pub(super) fn expr_node(
+pub(crate) fn expr_node(
     analysis: &Analysis,
     layout: &SourceLayout,
     id: ExprId,
@@ -26,7 +26,15 @@ pub(super) fn expr_node(
             node("Literal", label, Some(span), Vec::new(), layout)
         }
         ExprKind::Ident { name, .. } => ident_node(analysis, layout, id, *name, span),
+        ExprKind::Path { path, .. } => {
+            let label = render::path(analysis, path);
+            node("Path", label, Some(span), Vec::new(), layout)
+        }
         ExprKind::Unit { .. } => node("Unit", "()", Some(span), Vec::new(), layout),
+        ExprKind::Break { .. } => node("Break", String::new(), Some(span), Vec::new(), layout),
+        ExprKind::Continue { .. } => {
+            node("Continue", String::new(), Some(span), Vec::new(), layout)
+        }
         ExprKind::Call { .. } | ExprKind::Index { .. } | ExprKind::Field { .. } => {
             access_expr_node(analysis, layout, &expr.kind, span, depth)
         }
@@ -37,9 +45,15 @@ pub(super) fn expr_node(
         ExprKind::Block { .. }
         | ExprKind::If { .. }
         | ExprKind::Match { .. }
-        | ExprKind::Return { .. } => control_expr_node(analysis, layout, &expr.kind, span, depth),
-        ExprKind::RecordLit { .. } | ExprKind::Tuple { .. } | ExprKind::Lambda { .. } => {
-            data_expr_node(analysis, layout, &expr.kind, span, depth)
+        | ExprKind::Return { .. }
+        | ExprKind::While { .. }
+        | ExprKind::Loop { .. }
+        | ExprKind::For { .. } => control_expr_node(analysis, layout, &expr.kind, span, depth),
+        ExprKind::RecordLit { .. }
+        | ExprKind::Tuple { .. }
+        | ExprKind::Array { .. }
+        | ExprKind::Lambda { .. } => {
+            super::expr_data::data_expr_node(analysis, layout, &expr.kind, span, depth)
         }
     }
 }
@@ -238,6 +252,66 @@ fn control_expr_node(
             });
             node("Return", String::new(), Some(span), children, layout)
         }
+        ExprKind::While { .. } | ExprKind::Loop { .. } | ExprKind::For { .. } => {
+            loop_expr_node(analysis, layout, kind, span, depth)
+        }
+        _ => node("Expr", "…", Some(span), Vec::new(), layout),
+    }
+}
+
+fn loop_expr_node(
+    analysis: &Analysis,
+    layout: &SourceLayout,
+    kind: &ExprKind<ExprId>,
+    span: Span,
+    depth: u32,
+) -> Value {
+    match kind {
+        ExprKind::While { cond, body, .. } => {
+            let children = vec![
+                slot(
+                    "cond",
+                    expr_node(analysis, layout, *cond, depth + 1),
+                    layout,
+                ),
+                slot(
+                    "body",
+                    expr_node(analysis, layout, *body, depth + 1),
+                    layout,
+                ),
+            ];
+            node("While", String::new(), Some(span), children, layout)
+        }
+        ExprKind::Loop { body, .. } => {
+            let children = vec![slot(
+                "body",
+                expr_node(analysis, layout, *body, depth + 1),
+                layout,
+            )];
+            node("Loop", String::new(), Some(span), children, layout)
+        }
+        ExprKind::For {
+            pat, iter, body, ..
+        } => {
+            let children = vec![
+                slot(
+                    "iter",
+                    expr_node(analysis, layout, *iter, depth + 1),
+                    layout,
+                ),
+                slot(
+                    "pattern",
+                    pattern_node(analysis, layout, *pat, depth + 1),
+                    layout,
+                ),
+                slot(
+                    "body",
+                    expr_node(analysis, layout, *body, depth + 1),
+                    layout,
+                ),
+            ];
+            node("For", String::new(), Some(span), children, layout)
+        }
         _ => node("Expr", "…", Some(span), Vec::new(), layout),
     }
 }
@@ -311,77 +385,4 @@ fn match_node(
     }
     let label = format!("{} arms", arms.len());
     node("Match", label, Some(span), children, layout)
-}
-
-fn data_expr_node(
-    analysis: &Analysis,
-    layout: &SourceLayout,
-    kind: &ExprKind<ExprId>,
-    span: Span,
-    depth: u32,
-) -> Value {
-    match kind {
-        ExprKind::RecordLit { path, fields, .. } => {
-            let children = fields
-                .iter()
-                .map(|field| {
-                    let value = slot(
-                        "value",
-                        expr_node(analysis, layout, field.value, depth + 1),
-                        layout,
-                    );
-                    node(
-                        "Field",
-                        render::sym(analysis, field.name),
-                        Some(field.span),
-                        vec![value],
-                        layout,
-                    )
-                })
-                .collect();
-            let label = path.map_or_else(
-                || format!("{} fields", fields.len()),
-                |path| format!("{} · {} fields", render::sym(analysis, path), fields.len()),
-            );
-            node("RecordLit", label, Some(span), children, layout)
-        }
-        ExprKind::Tuple { elems, .. } => {
-            let children = elems
-                .iter()
-                .enumerate()
-                .map(|(index, &elem)| {
-                    let role = format!("elem {index}");
-                    slot(&role, expr_node(analysis, layout, elem, depth + 1), layout)
-                })
-                .collect();
-            node(
-                "Tuple",
-                format!("{} elems", elems.len()),
-                Some(span),
-                children,
-                layout,
-            )
-        }
-        ExprKind::Lambda {
-            params, ret, body, ..
-        } => {
-            let params = params_label(analysis, params);
-            let ret = ret.map_or_else(String::new, |ty| {
-                format!(" -> {}", render::ty(analysis, ty, 0))
-            });
-            let children = vec![slot(
-                "body",
-                expr_node(analysis, layout, *body, depth + 1),
-                layout,
-            )];
-            node(
-                "Lambda",
-                format!("({params}){ret}"),
-                Some(span),
-                children,
-                layout,
-            )
-        }
-        _ => node("Expr", "…", Some(span), Vec::new(), layout),
-    }
 }

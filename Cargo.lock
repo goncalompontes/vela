@@ -1016,6 +1016,7 @@ dependencies = [
  "vela-lexer",
  "vela-macro",
  "vela-shrubbery",
+ "vela-types",
 ]
 
 [[package]]
@@ -1053,6 +1054,17 @@ dependencies = [
  "chumsky",
  "vela-base",
  "vela-lexer",
+]
+
+[[package]]
+name = "vela-types"
+version = "0.1.0"
+dependencies = [
+ "vela-ast",
+ "vela-base",
+ "vela-lexer",
+ "vela-macro",
+ "vela-shrubbery",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! Shared inline rendering for symbols, literals, patterns, and types.
 
-use vela_ast::{AssignOp, BinOp, Literal, PatId, PatKind, TypeExprId, TypeExprKind, UnOp};
+use vela_ast::{AssignOp, BinOp, Literal, PatId, PatKind, Path, TypeExprId, TypeExprKind, UnOp};
 use vela_base::Symbol;
 
 use crate::pipeline::Analysis;
@@ -9,6 +9,14 @@ const MAX_DEPTH: usize = 64;
 
 pub(crate) fn sym(analysis: &Analysis, symbol: Symbol) -> &str {
     analysis.interner.resolve(symbol)
+}
+
+pub(crate) fn path(analysis: &Analysis, path: &Path) -> String {
+    path.segments
+        .iter()
+        .map(|&symbol| sym(analysis, symbol))
+        .collect::<Vec<_>>()
+        .join("::")
 }
 
 pub(crate) fn literal(analysis: &Analysis, value: Literal) -> String {
@@ -41,7 +49,7 @@ pub(crate) fn pat(analysis: &Analysis, id: PatId, depth: usize) -> String {
             format!("({})", parts.join(", "))
         }
         PatKind::Record { fields, rest, .. } => record_pat(analysis, fields, *rest, depth),
-        PatKind::Variant { name, payload, .. } => variant_pat(analysis, *name, payload, depth),
+        PatKind::Variant { path, payload, .. } => variant_pat(analysis, path, payload, depth),
         PatKind::Rest { name, .. } => format!("..{}", sym(analysis, *name)),
     }
 }
@@ -68,10 +76,15 @@ fn record_pat(
     format!("{{ {} }}", parts.join(", "))
 }
 
-fn variant_pat(analysis: &Analysis, name: Symbol, payload: &[PatId], depth: usize) -> String {
-    let name = sym(analysis, name);
+fn variant_pat(
+    analysis: &Analysis,
+    variant_path: &Path,
+    payload: &[PatId],
+    depth: usize,
+) -> String {
+    let name = path(analysis, variant_path);
     if payload.is_empty() {
-        return name.to_owned();
+        return name;
     }
     let args = payload
         .iter()
@@ -87,7 +100,7 @@ pub(crate) fn ty(analysis: &Analysis, id: TypeExprId, depth: usize) -> String {
     match &analysis.enforest.unit.ty(id).kind {
         TypeExprKind::Error { .. } => "<error>".to_owned(),
         TypeExprKind::Unit { .. } => "()".to_owned(),
-        TypeExprKind::Named { name, args, .. } => named_ty(analysis, *name, args, depth),
+        TypeExprKind::Named { path, args, .. } => named_ty(analysis, path, args, depth),
         TypeExprKind::Tuple { elems, .. } => {
             let parts = elems
                 .iter()
@@ -95,6 +108,7 @@ pub(crate) fn ty(analysis: &Analysis, id: TypeExprId, depth: usize) -> String {
                 .collect::<Vec<_>>();
             format!("({})", parts.join(", "))
         }
+        TypeExprKind::Array { elem, .. } => format!("[{}]", ty(analysis, *elem, depth + 1)),
         TypeExprKind::Fn { params, ret, .. } => {
             let params = params
                 .iter()
@@ -110,12 +124,12 @@ pub(crate) fn ty(analysis: &Analysis, id: TypeExprId, depth: usize) -> String {
             }
         }
         TypeExprKind::Ref {
-            mutable,
+            kind,
             origin,
             inner,
             ..
         } => {
-            let keyword = if *mutable { "mut" } else { "ref" };
+            let keyword = kind.keyword();
             let origin =
                 origin.map_or_else(String::new, |origin| format!("({})", sym(analysis, origin)));
             format!("{keyword}{origin} {}", ty(analysis, *inner, depth + 1))
@@ -149,10 +163,10 @@ pub(crate) fn ty(analysis: &Analysis, id: TypeExprId, depth: usize) -> String {
     }
 }
 
-fn named_ty(analysis: &Analysis, name: Symbol, args: &[TypeExprId], depth: usize) -> String {
-    let name = sym(analysis, name);
+fn named_ty(analysis: &Analysis, path_node: &Path, args: &[TypeExprId], depth: usize) -> String {
+    let name = path(analysis, path_node);
     if args.is_empty() {
-        return name.to_owned();
+        return name;
     }
     let args = args
         .iter()
@@ -200,6 +214,7 @@ pub(crate) fn un_op(op: UnOp) -> &'static str {
     match op {
         UnOp::Neg => "-",
         UnOp::Not => "!",
+        UnOp::Deref => "*",
     }
 }
 

@@ -1,6 +1,8 @@
 //! Running the Vela front-end (lexer -> Shrubbery -> AST) and retaining all
 //! intermediate results for inspection.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 use vela_base::{Diag, DiagSink, FileId, Interner, Severity, Symbol};
 use vela_lexer::{Lexer, Token};
@@ -17,6 +19,7 @@ pub struct Analysis {
     pub shrub: ShrubberyTree,
     pub enforest: EnforestOutput,
     pub diagnostics: Vec<Diag>,
+    pub typed: Option<vela_types::CheckedProgram>,
 }
 
 impl Analysis {
@@ -33,6 +36,15 @@ impl Analysis {
         let tree = parse(lexed.into_iter(), &mut diags);
         let shrub = tree.clone();
         let enforest = vela_macro::enforest(tree, &interner, &mut diags);
+        let parse_failed = diags.has_errors();
+        let (typed, type_diags) = if parse_failed {
+            (None, Vec::new())
+        } else {
+            vela_types::check_types(source, &HashMap::new())
+        };
+        for diag in type_diags {
+            diags.push(diag);
+        }
         Self {
             source: source.to_owned(),
             interner,
@@ -40,6 +52,7 @@ impl Analysis {
             shrub,
             enforest,
             diagnostics: diags.into_vec(),
+            typed,
         }
     }
 

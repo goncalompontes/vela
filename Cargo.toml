@@ -7,6 +7,7 @@ members = [
     "crates/vela-ast",
     "crates/vela-macro",
     "crates/vela-inspect",
+    "crates/vela-types",
     "crates/vela-lsp",
     "crates/velac",
     "editors/zed-vela",
