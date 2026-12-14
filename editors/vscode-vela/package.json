@@ -1,0 +1,48 @@
+{
+  "name": "vela-lang",
+  "displayName": "Vela",
+  "description": "Syntax highlighting and LSP support for the Vela programming language",
+  "version": "0.1.0",
+  "publisher": "vela-lang",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:vela"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "vela",
+        "aliases": ["Vela", "vela"],
+        "extensions": [".vl"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vela",
+        "scopeName": "source.vela",
+        "path": "./syntaxes/vela.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "type": "object",
+      "title": "Vela",
+      "properties": {
+        "vela.lsp.path": {
+          "type": "string",
+          "default": "vela-lsp",
+          "description": "Path to the vela-lsp binary"
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

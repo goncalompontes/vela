@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Vela",
+  "scopeName": "source.vela",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.vela",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.vela",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.vela",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.vela", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.vela",
+          "match": "'([^'\\\\]|\\\\.)'"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.vela",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*\\b"
+        },
+        {
+          "name": "constant.numeric.integer.vela",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.vela",
+          "match": "\\b(if|else|match|return|while|for)\\b"
+        },
+        {
+          "name": "keyword.declaration.vela",
+          "match": "\\b(fn|data|alias|trait|impl|macro|comptime|mod|pub|use|where|quote|splice)\\b"
+        },
+        {
+          "name": "storage.modifier.vela",
+          "match": "\\b(mut|ref)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "entity.name.type.vela",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "storage.type.primitive.vela",
+          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|char|Self)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.vela",
+          "match": "::|:=|\\.{|\\.\\.|->|=>|==|!=|<=|>=|&&|\\|\\||\\|>|\\+=|-=|\\*=|/=|[=+\\-*/<>!&@$|]"
+        }
+      ]
+    }
+  }
+}
