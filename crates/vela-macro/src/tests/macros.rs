@@ -287,3 +287,72 @@ m 123
     assert!(diags.has_errors());
     assert!(matches!(out.unit.items[1], Item::Stmt(Stmt::Expr { .. })));
 }
+
+#[test]
+fn macro_expanded_nodes_span_the_call_site() {
+    let src = "\
+unless :: macro ($cond: expr, $body: brace) {
+    if !($cond) $body
+}
+x := 0
+unless x == 0 {
+    println(\"non-zero\")
+}
+";
+    let (out, diags, _) = lower(src);
+    assert!(
+        !diags.has_errors(),
+        "unexpected diags: {:?}",
+        diags.into_vec()
+    );
+    let call_start = src.find("unless x == 0").expect("call site") as u32;
+    let call_end = src.rfind('}').expect("closing brace") as u32 + 1;
+    let Item::Stmt(Stmt::Expr { expr, .. }) = &out.unit.items[2] else {
+        panic!("expected expanded statement, got {:?}", out.unit.items[2]);
+    };
+    let ExprKind::If {
+        span,
+        cond,
+        then_branch,
+        ..
+    } = expr_kind(&out.unit, *expr)
+    else {
+        panic!("expected if, got {:?}", expr_kind(&out.unit, *expr));
+    };
+    assert_eq!((span.start, span.end), (call_start, call_end));
+    assert!(span.expansion.is_some());
+
+    let ExprKind::Unary {
+        operand,
+        span: unary_span,
+        ..
+    } = expr_kind(&out.unit, *cond)
+    else {
+        panic!("expected unary, got {:?}", expr_kind(&out.unit, *cond));
+    };
+    assert_eq!((unary_span.start, unary_span.end), (call_start, call_end));
+
+    let arg_start = src.find("x == 0").expect("argument") as u32;
+    let ExprKind::Binary {
+        span: binary_span, ..
+    } = expr_kind(&out.unit, *operand)
+    else {
+        panic!("expected binary, got {:?}", expr_kind(&out.unit, *operand));
+    };
+    assert_eq!(
+        (binary_span.start, binary_span.end),
+        (arg_start, arg_start + 6)
+    );
+
+    let ExprKind::Block {
+        span: block_span, ..
+    } = expr_kind(&out.unit, *then_branch)
+    else {
+        panic!(
+            "expected block, got {:?}",
+            expr_kind(&out.unit, *then_branch)
+        );
+    };
+    assert!(block_span.start >= call_start && block_span.end <= call_end);
+    assert!(block_span.expansion.is_none());
+}
