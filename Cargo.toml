@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vela-base",
+    "crates/vela-lexer",
+    "crates/vela-shrubbery",
+    "crates/vela-lsp",
+    "crates/velac",
+    "editors/zed-vela",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+lasso = { version = "0.7", features = ["multi-threaded"] }
+logos = "0.14"
+chumsky = "0.9"
+rayon = "1.10"
+tower-lsp = "0.20"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
