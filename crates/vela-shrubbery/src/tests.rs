@@ -49,4 +49,15 @@ fn recovers_from_unclosed_delimiter() {
     let _tree = parse(lexer, &mut diags);
 
     assert!(diags.has_errors());
+    assert!(
+        diags
+            .iter()
+            .all(|diag| diag.message.starts_with("syntax error:")),
+        "messages: {:?}",
+        diags.into_vec()
+    );
+    assert!(
+        !diags.iter().any(|diag| diag.message.contains("Simple {")),
+        "raw debug formatting should not leak into diagnostics"
+    );
 }

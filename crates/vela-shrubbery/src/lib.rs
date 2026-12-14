@@ -105,7 +105,7 @@ where
 
     for err in errs {
         let span = Span::new(file, err.span().start as u32, err.span().end as u32);
-        diags.error(span, format!("syntax error: {err:?}"));
+        diags.error(span, format_parse_error(&err));
     }
 
     ShrubberyTree {
@@ -116,6 +116,96 @@ where
 
 fn to_span(file: FileId, range: std::ops::Range<usize>) -> Span {
     Span::new(file, range.start as u32, range.end as u32)
+}
+
+fn format_parse_error(err: &chumsky::error::Simple<Token>) -> String {
+    use chumsky::error::SimpleReason;
+
+    match err.reason() {
+        SimpleReason::Custom(message) => format!("syntax error: {message}"),
+        SimpleReason::Unclosed { span, .. } => format!(
+            "syntax error: unclosed delimiter opened at bytes {}..{}",
+            span.start, span.end
+        ),
+        SimpleReason::Unexpected => {
+            let found = err.found().map_or_else(
+                || "end of input".to_owned(),
+                |token| format!("`{}`", token_label(token.kind)),
+            );
+            let mut expected = err
+                .expected()
+                .filter_map(|expected| {
+                    expected
+                        .as_ref()
+                        .map(|token| token_label(token.kind).to_owned())
+                })
+                .collect::<Vec<_>>();
+            expected.sort_unstable();
+            expected.dedup();
+            if expected.is_empty() {
+                format!("syntax error: unexpected {found}")
+            } else {
+                let expected = expected
+                    .iter()
+                    .map(|label| format!("`{label}`"))
+                    .collect::<Vec<_>>()
+                    .join(" or ");
+                format!("syntax error: unexpected {found}, expected {expected}")
+            }
+        }
+    }
+}
+
+fn token_label(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::LParen => "(",
+        TokenKind::RParen => ")",
+        TokenKind::LBracket => "[",
+        TokenKind::RBracket => "]",
+        TokenKind::LBrace => "{",
+        TokenKind::RBrace => "}",
+        TokenKind::Comma => ",",
+        TokenKind::Semicolon => ";",
+        TokenKind::Newline => "newline",
+        TokenKind::Colon => ":",
+        TokenKind::Dot => ".",
+        TokenKind::Eq => "=",
+        TokenKind::Pipe => "|",
+        TokenKind::Plus => "+",
+        TokenKind::Minus => "-",
+        TokenKind::Star => "*",
+        TokenKind::Slash => "/",
+        TokenKind::Lt => "<",
+        TokenKind::Gt => ">",
+        TokenKind::Bang => "!",
+        TokenKind::Amp => "&",
+        TokenKind::At => "@",
+        TokenKind::Dollar => "$",
+        TokenKind::DotLBrace => ".{",
+        TokenKind::ColonColon => "::",
+        TokenKind::ColonEq => ":=",
+        TokenKind::DotDot => "..",
+        TokenKind::Arrow => "->",
+        TokenKind::FatArrow => "=>",
+        TokenKind::EqEq => "==",
+        TokenKind::BangEq => "!=",
+        TokenKind::LtEq => "<=",
+        TokenKind::GtEq => ">=",
+        TokenKind::AndAnd => "&&",
+        TokenKind::OrOr => "||",
+        TokenKind::PipeGt => "|>",
+        TokenKind::PlusEq => "+=",
+        TokenKind::MinusEq => "-=",
+        TokenKind::StarEq => "*=",
+        TokenKind::SlashEq => "/=",
+        TokenKind::Ident(_) => "identifier",
+        TokenKind::Int(_) => "integer",
+        TokenKind::Float(_) => "float",
+        TokenKind::String(_) => "string",
+        TokenKind::Char(_) => "char",
+        TokenKind::Error => "invalid token",
+        TokenKind::Eof => "end of input",
+    }
 }
 
 #[derive(Clone, Copy)]
