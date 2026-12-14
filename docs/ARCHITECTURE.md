@@ -1,0 +1,69 @@
+# Vela Compiler (`velac`) & LSP Architecture
+
+`velac` is a Rust workspace organized around a pass-based, **LSP-ready** compilation pipeline using functional patterns (`vela-base` arenas, recursion schemes, Trees That Grow, typestate phases, and pull-based streams).
+
+---
+
+## 1. Compilation & Analysis Pipeline
+
+```text
+Source (.vl)
+  │
+  ▼
+[1. vela-lexer]       Pull-based token stream (Iterator<Item = Token>) with FileId + Span
+  │
+  ▼
+[2. vela-shrubbery]   Error-recovering braced group tree (ShrubF<ShrubId>)
+  │
+  ▼
+[3. vela-macro]       Tier 1 hygienic macro expansion (ScopeSet, binding spaces, macro trace spans)
+  │
+  ▼
+[4. vela-ast]         Trees That Grow AST (ExprF<P: Phase, ExprId>)
+  │
+  ▼
+[5. vela-types]       Type/row/trait unification (TypeF, RowF, Lacks) + Tier 2 comptime staging
+  │                   └─► Produces AnalysisSnapshot (Diagnostics + Span→Def/Type index for LSP)
+  ▼
+[6. vela-mir]         Monomorphization -> MIR CFG -> Polonius origin/loan & !Move/@linear checker
+  │
+  ▼
+[7. vela-codegen]     Backend trait -> QBE IR -> Native binary (via qbe + cc)
+```
+
+---
+
+## 2. Core Functional & Type-Safety Patterns (`vela-base`)
+
+- **Newtyped Containers & Strongly-Typed Indices**: `IndexVec<I: Idx, T>` and `Arena<I: Idx, T>` keyed by `u32` newtypes (`ExprId`, `TypeId`, `RowId`, `DefId`, `LoanId`, `OriginId`, `LocalId`, `BlockId`). Prevents index mix-ups at compile time.
+- **Typed Interners**: `Interner<Symbol>` (identifiers) and `Interner<Label>` (canonical row labels).
+- **Arena-Backed Recursion Schemes**: One-layer functors (`ShrubF<A>`, `ExprF<P, A>`, `TypeF<A>`, `RowF<A>`) stored in arenas, with `Functor`, `cata`, `ana`, and `hylo` algebras for substitution, free-variable/reachability collection, pretty-printing, and lowering.
+- **Trees That Grow (`trait Phase`) + Typestate**: Shared `ExprF<P: Phase, A>` across untyped/expanded/typed phases, wrapped in phantom typestates (`SourceUnit<Shrubbery>` → `SourceUnit<Expanded>` → `SourceUnit<Typed>` → `MirModule<PoloniusChecked>`).
+- **Streaming & Error Recovery**: Pull-based lexer iterator and a `DiagSink` accumulator. Every pass emits `Error` sentinel nodes rather than panicking or aborting on the first error, keeping IDE feedback responsive on incomplete code.
+
+---
+
+## 3. LSP-First Design (`vela-lsp` & Editor Support)
+
+`vela-lsp` runs the non-incremental pass pipeline up through `vela-types` (and optionally `vela-mir`) on open `.vl` buffers to produce an immutable `AnalysisSnapshot`:
+- **Diagnostics**: Multi-span errors mapped back through macro expansion traces.
+- **Span Index**: Binary-searchable `Span → (ExprId | DefId | TypeId)` map for **hover types**, **go-to-definition**, and **semantic tokens**.
+- **Scope/Row Completion**: Symbol table + row-field lookup for `r.` completions.
+- **Editor Tooling (`editors/vscode-vela`)**: TextMate grammar + lightweight VS Code LSP client (plus Neovim config) for live testing while building the language.
+
+---
+
+## 4. Workspace Crates
+
+| Crate | Responsibility |
+| --- | --- |
+| `vela-base` | `Idx`, `IndexVec`, `Arena`, `Interner`, `Span`, `DiagSink`, `Functor` / recursion schemes |
+| `vela-lexer` | Streaming lexer (`Iterator<Item = Token>`) |
+| `vela-shrubbery` | Uniform braced group tree (`ShrubF`) and parser |
+| `vela-macro` | Tier 1 hygienic macro expander, `ScopeSet`, binding spaces, Pratt enforester |
+| `vela-ast` | `Phase`-parameterized AST (`ExprF`, `PatF`, `TypeExprF`) |
+| `vela-types` | `TypeF`/`RowF` unifier, `Lacks` constraints, trait solver, Tier 2 `comptime` evaluator |
+| `vela-mir` | Monomorphizer, MIR CFG, Polonius borrow checker, `!Move` & `@linear` checker |
+| `vela-codegen` | Backend trait + QBE IR emitter |
+| `vela-lsp` | Language Server Protocol binary (`tower-lsp`) |
+| `velac` | Compiler driver CLI |
