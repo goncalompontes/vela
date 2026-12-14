@@ -1,0 +1,11 @@
+id = "vela"
+name = "Vela"
+version = "0.1.0"
+schema_version = 1
+authors = ["Vela Contributors"]
+description = "Vela programming language support (LSP diagnostics and semantic highlighting)"
+repository = "https://github.com/vela-lang/vela"
+
+[language_servers.vela-lsp]
+name = "Vela Language Server"
+languages = ["Vela"]
