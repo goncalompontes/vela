@@ -97,3 +97,42 @@ Tier 2 staging runs **with full type, trait, and row information**, bridging `co
 ### Hygienic `quote` Binders & Row Reflection
 - **`quote` Hygiene**: Local bindings introduced inside `quote { let x = ...; splice(e) }` are hygienic by default (using Sets of Scopes), so `x` cannot accidentally capture or be captured by variables in `e`.
 - **Row & Trait Reflection**: Generic `comptime` functions over `<T, R>` receive compile-time `Type<T>` / `RowInfo<R>` descriptors, allowing type-safe iteration over `fields_of<R>()` to synthesize `Expr<...>` code (e.g., zero-overhead `Debug`, `Clone`, or serialization).
+
+---
+
+## 5. Implemented v0.1 Checker (`vela-types`)
+
+The current checker implements the following surface semantics over a resolved `Program`/`Module` tree. Tier 2 `comptime` evaluation, full trait solving/coherence, and optimization passes are deferred.
+
+### Bidirectional Checking & Local Inference
+- Expressions synthesize a `TypeId` in a `TypeStore` arena; an expected type drives coercion via unification.
+- Inference is local and flow-sensitive: no Hindley-Milner let-generalization. Function parameters require explicit type annotations; a missing return type means `()`.
+- Integer and float literals start as kinded metavariables that default to `i32` / `f64`; there are no implicit numeric conversions between widths.
+- `return`, `panic`, and `loop` diverge as `Never`, which coerces to any expected type.
+- `Error` types suppress cascading diagnostics.
+
+### Paths, Modules & Programs
+- Every named type/value resolution goes through paths, not bare strings, backed by a `Program` with `ModuleId`/`DefId` identities.
+- Supported declarations: inline modules `name :: mod { ... }`, file modules `name :: mod "file.vl"`, `use path.{ A, B }` / `use path::Item` with aliases, and `pub` visibility.
+- Relative paths resolve within the current module; `crate::`, `self::`, and `super::` are recognized prefixes.
+- Visibility is module-based: private definitions are visible to their defining module and descendants; `pub` exports them.
+
+### Tagged Unions, Subtyping & Flow Refinement
+- Nominal enums (`Enum :: data [ A(..) | B | .. ]`) have a named type with a tag set (`TypeKind::Enum { def, args, tags }`). Variant paths (`Enum::Variant`) are subtypes of the full enum, and trait impls apply to the enum type (variants inherit them).
+- Pattern matching refines the scrutinee in place: matching `Enum::A` narrows a local or reference place to the singleton tag set `{A}`. Assigning a different variant to a `mut` place widens the tag set to the union (`Enum`), and passing a mutable argument widens the caller's place accordingly.
+- `mut`/`out` parameters are checked at function exit so their final refinement cannot widen past the declared refined type (e.g. `mut Enum::A` may not be reassigned to `B`).
+- Exhaustiveness checks are performed for nominal enums and closed structural variants; open structural variants use width/row unification with unique-label `Lacks` constraints.
+
+### References, Views & Strings
+- Reference forms are `ref T` (shared, `Copy`, frozen), `mut T` (exclusive, affine, auto-reborrow/downgrade), `own T` (owning unique pointer), and `out T` (write-only parameter view). By-value `T` is the moved case; there is no separate `take` reference in v0.1.
+- Auto-deref applies to field access, indexing, method receivers, and match scrutinees through `ref`/`mut`/`own`.
+- Strings distinguish owned `String` from borrowed `str` views; string literals have type `ref str`.
+- Origin/reachability sets and move/loan checking are planned for the MIR layer; `vela-types` tracks the reference modes and flow states needed for bidirectional checks.
+
+### Trait & Impl Checking
+- `trait` declarations store resolved member signatures; `impl [Trait for] Type` methods are registered and resolved through method calls with auto-deref and mutable receiver widening.
+- Current conformance checks verify member existence and arity; full signature unification, coherence, orphan rules, and blanket impls are future work.
+
+### Optimization Readiness
+- The checker preserves resolved definition IDs, source spans, per-expression types, refinement/tag sets, reference modes, and row constraints so future optimization and MIR passes can consume semantic facts without re-deriving them. No optimization passes run in v0.1.
+- Design research for future optimization-enabling semantics (aliasing/`noalias`, purity, ownership/escape facts) lives in `docs/OPTIMIZATION_SEMANTICS.md` on the `research/optimization-semantics` branch.

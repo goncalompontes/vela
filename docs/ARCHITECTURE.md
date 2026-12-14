@@ -22,8 +22,9 @@ Source (.vl)
 [4. vela-ast]         Trees That Grow AST (ExprF<P: Phase, ExprId>)
   │
   ▼
-[5. vela-types]       Type/row/trait unification (TypeF, RowF, Lacks) + Tier 2 comptime staging
-  │                   └─► Produces AnalysisSnapshot (Diagnostics + Span→Def/Type index for LSP)
+[5. vela-types]       Program/Module tree + path resolution, bidirectional type checking,
+  │                   row unification, tagged-union flow refinement, ref modes, trait impls
+  │                   └─► Produces CheckedProgram + type diagnostics for LSP/CLI
   ▼
 [6. vela-mir]         Monomorphization -> MIR CFG -> Polonius origin/loan & !Move/@linear checker
   │
@@ -62,9 +63,9 @@ Source (.vl)
 | `vela-shrubbery` | Uniform braced group tree (`ShrubF`) and parser |
 | `vela-macro` | Tier 1 hygienic macro expander, `ScopeSet`, binding spaces, Pratt enforester |
 | `vela-ast` | `Phase`-parameterized AST (`ExprF`, `PatF`, `TypeExprF`) |
-| `vela-types` | `TypeF`/`RowF` unifier, `Lacks` constraints, trait solver, Tier 2 `comptime` evaluator |
+| `vela-types` | Program/Module tree, path resolution, bidirectional type checker, row/tagged-union unification and refinement, reference modes, trait impl checks (Tier 2 staging planned) |
 | `vela-mir` | Monomorphizer, MIR CFG, Polonius borrow checker, `!Move` & `@linear` checker |
 | `vela-codegen` | Backend trait + QBE IR emitter |
-| `vela-inspect` | Front-end inspection pipeline (tokens/Shrubbery/AST) with text, JSON, and DOT renderers |
+| `vela-inspect` | Front-end analysis pipeline (tokens/Shrubbery/AST + typed diagnostics) with text, JSON, and DOT renderers |
 | `vela-lsp` | Language Server Protocol binary (`tower-lsp`) |
 | `velac` | Compiler driver CLI, dump subcommands, and local AST playground |
