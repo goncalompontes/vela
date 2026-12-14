@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vela playground</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">$</span>
+        <h1>vela playground</h1>
+        <span class="tagline">· lexer → shrubbery → ast</span>
+      </div>
+      <div class="controls">
+        <label class="sample-picker">
+          <span>sample</span>
+          <select id="sample-select"></select>
+        </label>
+        <button id="analyze-button" class="primary" type="button">
+          analyze <kbd>ctrl+↵</kbd>
+        </button>
+      </div>
+    </header>
+    <main class="workspace">
+      <section class="pane source-pane">
+        <div class="pane-header">
+          <span class="pane-title">source.vl</span>
+          <span id="cursor-status" class="muted">1:1</span>
+        </div>
+        <div class="editor-shell">
+          <div id="gutter" class="gutter" aria-hidden="true">1</div>
+          <div class="editor-stack">
+            <pre id="highlight-layer" class="highlight-layer" aria-hidden="true"></pre>
+            <textarea
+              id="editor"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              wrap="off"
+              placeholder="write vela code…"
+            ></textarea>
+          </div>
+        </div>
+        <div class="diagnostics-bar">
+          <div class="pane-header sub">
+            <span class="pane-title">diagnostics</span>
+            <span id="diagnostic-count" class="muted">—</span>
+          </div>
+          <ul id="diagnostics" class="diagnostics-list"></ul>
+        </div>
+      </section>
+      <section class="pane inspector-pane">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-stage="ast" role="tab" type="button">ast</button>
+          <button class="tab" data-stage="shrub" role="tab" type="button">shrubbery</button>
+          <button class="tab" data-stage="tokens" role="tab" type="button">tokens</button>
+          <button class="tab" data-stage="bindings" role="tab" type="button">bindings</button>
+          <button class="tab" data-stage="graph" role="tab" type="button">graph</button>
+          <button class="tab" data-stage="json" role="tab" type="button">json</button>
+        </div>
+        <div class="stage-bar">
+          <span id="stats" class="stats"></span>
+          <div class="hint">click a node to select its span · click source to locate its node</div>
+        </div>
+        <div id="panel" class="panel"></div>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

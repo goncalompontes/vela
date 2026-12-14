@@ -1,43 +1,17 @@
-use vela_base::{DiagSink, FileId, Interner};
-use vela_lexer::Lexer;
-use vela_macro::enforest;
-use vela_shrubbery::parse;
+//! `velac` — the Vela compiler driver and experimentation CLI.
+
+mod cli;
+mod commands;
+mod playground;
 
 fn main() {
-    let sample = "Point :: data { x: f64, y: f64 }\np := Point.{ x: 1.0, y: 2.0 }\n";
-    let interner = Interner::new();
-    let mut diags = DiagSink::new();
-    let tree = parse(Lexer::new(FileId(0), sample, &interner), &mut diags);
-    let output = enforest(tree, &interner, &mut diags);
-    println!(
-        "velac v0.1.0: {} AST items ({} errors)",
-        output.unit.items.len(),
-        diags.iter().count()
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pipeline_enforests_sample() {
-        let interner = Interner::new();
-        let mut diags = DiagSink::new();
-        let tree = parse(
-            Lexer::new(
-                FileId(0),
-                "add :: fn(a: i32, b: i32) -> i32 => a + b",
-                &interner,
-            ),
-            &mut diags,
-        );
-        let output = enforest(tree, &interner, &mut diags);
-        assert!(
-            !diags.has_errors(),
-            "unexpected diags: {:?}",
-            diags.into_vec()
-        );
-        assert_eq!(output.unit.items.len(), 1);
-    }
+    let command = match cli::parse_args(std::env::args().skip(1)) {
+        Ok(command) => command,
+        Err(error) => {
+            eprintln!("velac: {error}\n");
+            eprint!("{}", cli::usage());
+            std::process::exit(2);
+        }
+    };
+    std::process::exit(commands::run(&command));
 }

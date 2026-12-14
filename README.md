@@ -20,6 +20,7 @@
 - [Type System, Row Unification, & Tier 2 Staging](docs/TYPE_SYSTEM.md)
 - [Ownership, Destructive Moves, & MIR Borrow Checking](docs/OWNERSHIP_MIR.md)
 - [Code Style Guide](docs/STYLE.md)
+- [Compiler Inspection & Playground](docs/TOOLING.md)
 
 ## Building
 
@@ -27,4 +28,13 @@
 cargo build
 cargo test
 ./scripts/check-style.sh   # rustfmt, file/function style limits, clippy, tests
+```
+
+## Experimenting
+
+```bash
+cargo run -p velac -- check program.vl
+cargo run -p velac -- ast program.vl          # add --json or --dot for machine output
+cargo run -p velac -- shrub --dot program.vl | dot -Tsvg > shrub.svg
+cargo run -p velac -- playground              # live AST/shrubbery/token explorer at :7878
 ```

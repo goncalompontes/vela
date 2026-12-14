@@ -65,5 +65,6 @@ Source (.vl)
 | `vela-types` | `TypeF`/`RowF` unifier, `Lacks` constraints, trait solver, Tier 2 `comptime` evaluator |
 | `vela-mir` | Monomorphizer, MIR CFG, Polonius borrow checker, `!Move` & `@linear` checker |
 | `vela-codegen` | Backend trait + QBE IR emitter |
+| `vela-inspect` | Front-end inspection pipeline (tokens/Shrubbery/AST) with text, JSON, and DOT renderers |
 | `vela-lsp` | Language Server Protocol binary (`tower-lsp`) |
-| `velac` | Compiler driver CLI |
+| `velac` | Compiler driver CLI, dump subcommands, and local AST playground |
