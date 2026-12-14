@@ -1,0 +1,9 @@
+[package]
+name = "vela-shrubbery"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chumsky.workspace = true
+vela-base = { path = "../vela-base" }
+vela-lexer = { path = "../vela-lexer" }
