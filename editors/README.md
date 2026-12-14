@@ -1,5 +1,17 @@
 # Vela Editor Support
 
+## Language Server capabilities
+
+`vela-lsp` provides:
+
+- Live diagnostics across the lexer, Shrubbery parser, and macro enforester.
+- Semantic tokens for keywords, types, functions, macros, variables,
+  properties, enum members, numbers, strings, operators, and comments.
+- Hover information (bindings/scopes, signatures, fields, macro declarations).
+- Go to definition for variables, functions, types, macros, and members.
+- Document symbols for declarations and their members.
+- Completion for keywords, builtin types, declarations, and bindings.
+
 ## Build `vela-lsp`
 
 ```bash

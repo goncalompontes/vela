@@ -6,15 +6,21 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
-    DidChangeTextDocumentParams, DidOpenTextDocumentParams, InitializeParams, InitializeResult,
-    InitializedParams, MessageType, SemanticTokens, SemanticTokensFullOptions,
-    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
-    TextDocumentSyncKind, Url,
+    CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
+    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability, InitializeParams,
+    InitializeResult, InitializedParams, MessageType, OneOf, SemanticTokens,
+    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
+    TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
+use vela_inspect::Analysis;
 
-use crate::analysis::{LEGEND_TYPES, analyze_document};
+use crate::analysis::{
+    LEGEND_TYPES, completion_items, definition, diagnostics, document_symbols, hover,
+    semantic_tokens,
+};
 
 struct Backend {
     client: Client,
@@ -23,9 +29,16 @@ struct Backend {
 
 impl Backend {
     async fn publish(&self, uri: Url, text: String) {
-        let (diags, _) = analyze_document(&text);
+        let analysis = Analysis::analyze(&text);
+        let diagnostics = diagnostics(&analysis);
         self.docs.write().await.insert(uri.clone(), text);
-        self.client.publish_diagnostics(uri, diags, None).await;
+        self.client
+            .publish_diagnostics(uri, diagnostics, None)
+            .await;
+    }
+
+    async fn document(&self, uri: &Url) -> Option<String> {
+        self.docs.read().await.get(uri).cloned()
     }
 }
 
@@ -66,15 +79,65 @@ impl LanguageServer for Backend {
         &self,
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
-        let docs = self.docs.read().await;
-        let Some(text) = docs.get(&params.text_document.uri) else {
+        let Some(text) = self.document(&params.text_document.uri).await else {
             return Ok(None);
         };
-        let (_, data) = analyze_document(text);
+        let analysis = Analysis::analyze(&text);
         Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
             result_id: None,
-            data,
+            data: semantic_tokens(&analysis),
         })))
+    }
+
+    async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
+        let position = params.text_document_position_params;
+        let Some(text) = self.document(&position.text_document.uri).await else {
+            return Ok(None);
+        };
+        let analysis = Analysis::analyze(&text);
+        Ok(hover(&analysis, position.position))
+    }
+
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> Result<Option<GotoDefinitionResponse>> {
+        let position = params.text_document_position_params;
+        let Some(text) = self.document(&position.text_document.uri).await else {
+            return Ok(None);
+        };
+        let analysis = Analysis::analyze(&text);
+        Ok(
+            definition(&analysis, position.position, &position.text_document.uri)
+                .map(GotoDefinitionResponse::Scalar),
+        )
+    }
+
+    async fn document_symbol(
+        &self,
+        params: DocumentSymbolParams,
+    ) -> Result<Option<DocumentSymbolResponse>> {
+        let Some(text) = self.document(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        let analysis = Analysis::analyze(&text);
+        Ok(Some(DocumentSymbolResponse::Nested(document_symbols(
+            &analysis,
+        ))))
+    }
+
+    async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
+        let position = params.text_document_position;
+        let Some(text) = self.document(&position.text_document.uri).await else {
+            return Ok(None);
+        };
+        let analysis = Analysis::analyze(&text);
+        let items = completion_items(&analysis, position.position);
+        if items.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(CompletionResponse::Array(items)))
+        }
     }
 }
 
@@ -91,6 +154,13 @@ fn server_capabilities() -> ServerCapabilities {
                 ..SemanticTokensOptions::default()
             },
         )),
+        hover_provider: Some(HoverProviderCapability::Simple(true)),
+        definition_provider: Some(OneOf::Left(true)),
+        document_symbol_provider: Some(OneOf::Left(true)),
+        completion_provider: Some(CompletionOptions {
+            trigger_characters: Some(vec![".".to_owned(), ":".to_owned()]),
+            ..CompletionOptions::default()
+        }),
         ..ServerCapabilities::default()
     }
 }

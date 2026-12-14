@@ -7,9 +7,7 @@ edition.workspace = true
 tokio.workspace = true
 tower-lsp.workspace = true
 vela-base = { path = "../vela-base" }
-vela-lexer = { path = "../vela-lexer" }
-vela-shrubbery = { path = "../vela-shrubbery" }
-vela-macro = { path = "../vela-macro" }
+vela-inspect = { path = "../vela-inspect" }
 
 [lints]
 workspace = true

@@ -1,8 +1,9 @@
-use tower_lsp::lsp_types::SemanticToken;
+use tower_lsp::lsp_types::{Position, SemanticToken, Url};
+use vela_inspect::{Analysis, HighlightKind, SourceLayout};
 
 use crate::analysis::{
-    TOKEN_COMMENT, TOKEN_KEYWORD, TOKEN_NUMBER, TOKEN_OPERATOR, TOKEN_STRING, TOKEN_TYPE,
-    analyze_document,
+    completion_items, definition, diagnostics, document_symbols, highlight_token_type, hover,
+    semantic_tokens,
 };
 
 fn decode_tokens(tokens: &[SemanticToken]) -> Vec<(u32, u32, u32, u32)> {
@@ -21,47 +22,60 @@ fn decode_tokens(tokens: &[SemanticToken]) -> Vec<(u32, u32, u32, u32)> {
     out
 }
 
+fn position_at(analysis: &Analysis, offset: u32) -> Position {
+    let layout = SourceLayout::new(&analysis.source);
+    let (line, character) = layout.line_utf16(offset);
+    Position { line, character }
+}
+
 #[test]
 fn analyzes_valid_and_invalid_documents() {
-    let valid = "Point :: data { x: f64 }\np := Point.{ x: 1.5 }\n";
-    let (diags, tokens) = analyze_document(valid);
-    assert!(diags.is_empty());
-    assert!(!tokens.is_empty());
+    let valid = Analysis::analyze("Point :: data { x: f64 }\np := Point.{ x: 1.5 }\n");
+    assert!(diagnostics(&valid).is_empty());
+    assert!(!semantic_tokens(&valid).is_empty());
 
-    let invalid = "x := (1 + 2\n";
-    let (diags, _) = analyze_document(invalid);
-    assert!(!diags.is_empty());
+    let invalid = Analysis::analyze("x := (1 + 2\n");
+    assert!(!diagnostics(&invalid).is_empty());
+    assert!(!semantic_tokens(&invalid).is_empty());
 }
 
 #[test]
 fn highlights_builtin_types_comments_and_operators() {
     let src = "// top comment\nx := 1 + 2.5\n/* nested\n   /* block */ comment */\nok := true\n";
-    let (diags, tokens) = analyze_document(src);
-    assert!(diags.is_empty(), "unexpected diags: {diags:?}");
-    let decoded = decode_tokens(&tokens);
+    let analysis = Analysis::analyze(src);
+    assert!(diagnostics(&analysis).is_empty());
+    let decoded = decode_tokens(&semantic_tokens(&analysis));
     let types: Vec<u32> = decoded.iter().map(|&(_, _, _, ty)| ty).collect();
-    assert!(types.contains(&TOKEN_COMMENT));
-    assert!(types.contains(&TOKEN_OPERATOR));
-    assert!(types.contains(&TOKEN_KEYWORD));
-    assert!(types.contains(&TOKEN_NUMBER));
-    let comment_count = types.iter().filter(|&&ty| ty == TOKEN_COMMENT).count();
+    let comment_type = highlight_token_type(HighlightKind::Comment);
+    let operator_type = highlight_token_type(HighlightKind::Operator);
+    let keyword_type = highlight_token_type(HighlightKind::Keyword);
+    let number_type = highlight_token_type(HighlightKind::Number);
+    assert!(types.contains(&comment_type));
+    assert!(types.contains(&operator_type));
+    assert!(types.contains(&keyword_type));
+    assert!(types.contains(&number_type));
+    let comment_count = types.iter().filter(|&&ty| ty == comment_type).count();
     assert!(
         comment_count >= 3,
         "expected line-split comments, got {decoded:?}"
     );
-    let prim = analyze_document("n := f64\n");
-    let prim_types: Vec<u32> = prim.1.iter().map(|t| t.token_type).collect();
-    assert!(prim_types.contains(&TOKEN_TYPE));
+    let prim = Analysis::analyze("n := f64\n");
+    let prim_types: Vec<u32> = semantic_tokens(&prim)
+        .iter()
+        .map(|t| t.token_type)
+        .collect();
+    assert!(prim_types.contains(&highlight_token_type(HighlightKind::Type)));
 }
 
 #[test]
 fn uses_utf16_columns_for_semantic_tokens() {
     let src = "s := \"héllo\"\n// ok\n";
-    let (_, tokens) = analyze_document(src);
-    let decoded = decode_tokens(&tokens);
+    let analysis = Analysis::analyze(src);
+    let decoded = decode_tokens(&semantic_tokens(&analysis));
+    let string_type = highlight_token_type(HighlightKind::String);
     let string_tok = decoded
         .iter()
-        .find(|&&(_, _, _, ty)| ty == TOKEN_STRING)
+        .find(|&&(_, _, _, ty)| ty == string_type)
         .expect("string token");
     assert_eq!((string_tok.1, string_tok.2), (5, 7));
 }
@@ -77,10 +91,64 @@ unless x == 0 {
     println(\"non-zero\")
 }
 ";
-    let (diags, _) = analyze_document(src);
-    assert!(diags.is_empty(), "unexpected diags: {diags:?}");
+    let analysis = Analysis::analyze(src);
+    assert!(diagnostics(&analysis).is_empty());
 
-    let malformed = "m :: macro ($x: brace) { $x }\nm 123\n";
-    let (diags, _) = analyze_document(malformed);
-    assert!(!diags.is_empty());
+    let malformed = Analysis::analyze("m :: macro ($x: brace) { $x }\nm 123\n");
+    assert!(!diagnostics(&malformed).is_empty());
+}
+
+#[test]
+fn hover_definition_symbols_and_completions_are_mapped() {
+    let src = "\
+Point :: data { x: f64, y: f64 }
+add :: fn(a: i32, b: i32) -> i32 => a + b
+p := Point.{ x: 1.0, y: 2.0 }
+total := add(p.x, 2)
+";
+    let analysis = Analysis::analyze(src);
+    let call = src.rfind("add(").unwrap() as u32;
+    let position = position_at(&analysis, call);
+    let hover = hover(&analysis, position).expect("hover");
+    let text = format!("{hover:?}");
+    assert!(text.contains("fn add(a: i32, b: i32) -> i32"));
+
+    let uri = Url::parse("file:///tmp/test.vl").expect("url");
+    let location = definition(&analysis, position, &uri).expect("definition");
+    assert_eq!(location.uri, uri);
+    assert_eq!(location.range.start.line, 1);
+    assert_eq!(location.range.start.character, 0);
+
+    let symbols = document_symbols(&analysis);
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(names, vec!["Point", "add"]);
+    assert_eq!(symbols[0].children.as_ref().map_or(0, Vec::len), 2);
+
+    let prefix = src.find("add").unwrap() as u32 + 2;
+    let items = completion_items(&analysis, position_at(&analysis, prefix));
+    assert!(items.iter().any(|item| item.label == "add"));
+    assert!(!items.iter().any(|item| item.label == "Point"));
+}
+
+#[test]
+fn macro_semantic_tokens_stay_at_call_site_span() {
+    let src = "\
+unless :: macro ($cond: expr, $body: brace) {
+    if !($cond) $body
+}
+unless true { }
+";
+    let analysis = Analysis::analyze(src);
+    let layout = SourceLayout::new(src);
+    let call = src.find("unless true").unwrap() as u32;
+    let (line, character) = layout.line_utf16(call);
+    let decoded = decode_tokens(&semantic_tokens(&analysis));
+    let macro_type = highlight_token_type(HighlightKind::Macro);
+    let token = decoded
+        .iter()
+        .find(|&&(token_line, token_start, _, ty)| {
+            token_line == line && token_start == character && ty == macro_type
+        })
+        .expect("macro token");
+    assert_eq!(token.2, "unless".len() as u32);
 }

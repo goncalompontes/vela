@@ -1,58 +1,36 @@
-//! Lexing, Shrubbery parsing, diagnostics, and semantic-token classification.
+//! Mapping between the shared `vela-inspect` analysis and LSP types.
 
-use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, SemanticToken, SemanticTokenType};
-use vela_base::{DiagSink, FileId, Interner, Severity, Symbol};
-use vela_lexer::{Lexer, Token, TokenKind};
-
-use crate::line_index::LineIndex;
+use tower_lsp::lsp_types::{
+    CompletionItem, CompletionItemKind, Diagnostic, DiagnosticSeverity, DocumentSymbol, Hover,
+    HoverContents, Location, MarkupContent, MarkupKind, Position, Range, SemanticToken,
+    SemanticTokenType, SymbolKind, Url,
+};
+use vela_base::{Severity, Span};
+use vela_inspect::{
+    Analysis, CompletionKind, HighlightKind, SourceLayout, SymbolCategory, SymbolInfo,
+};
 
 pub(crate) const LEGEND_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::KEYWORD,
     SemanticTokenType::TYPE,
+    SemanticTokenType::FUNCTION,
+    SemanticTokenType::MACRO,
+    SemanticTokenType::VARIABLE,
+    SemanticTokenType::PROPERTY,
+    SemanticTokenType::ENUM_MEMBER,
     SemanticTokenType::NUMBER,
     SemanticTokenType::STRING,
     SemanticTokenType::OPERATOR,
-    SemanticTokenType::VARIABLE,
     SemanticTokenType::COMMENT,
 ];
 
-pub(crate) const TOKEN_KEYWORD: u32 = 0;
-pub(crate) const TOKEN_TYPE: u32 = 1;
-pub(crate) const TOKEN_NUMBER: u32 = 2;
-pub(crate) const TOKEN_STRING: u32 = 3;
-pub(crate) const TOKEN_OPERATOR: u32 = 4;
-pub(crate) const TOKEN_VARIABLE: u32 = 5;
-pub(crate) const TOKEN_COMMENT: u32 = 6;
-
-const KEYWORDS: &[&str] = &[
-    "fn", "data", "alias", "trait", "impl", "macro", "comptime", "mod", "pub", "use", "mut", "ref",
-    "if", "else", "match", "return", "while", "for", "in", "let", "quote", "splice", "where",
-    "Self", "true", "false", "break", "continue", "loop", "as",
-];
-
-const BUILTIN_TYPES: &[&str] = &[
-    "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "f32", "f64", "bool",
-    "char", "str", "String",
-];
-
-pub(crate) fn analyze_document(src: &str) -> (Vec<Diagnostic>, Vec<SemanticToken>) {
-    let interner = Interner::new();
-    let mut diags = DiagSink::new();
-    let lines = LineIndex::new(src);
-    let lexer_items: Vec<_> = Lexer::new(FileId(0), src, &interner).collect();
-    let spans = collect_spans(src, &lexer_items, &interner);
-    let tree = vela_shrubbery::parse(lexer_items.into_iter(), &mut diags);
-    let _ast = vela_macro::enforest(tree, &interner, &mut diags);
-    let diagnostics = diagnostics_from_sink(src, &lines, &diags);
-    let tokens = semantic_tokens_from_spans(src, &lines, spans);
-    (diagnostics, tokens)
-}
-
-fn diagnostics_from_sink(src: &str, lines: &LineIndex, diags: &DiagSink) -> Vec<Diagnostic> {
-    diags
+pub(crate) fn diagnostics(analysis: &Analysis) -> Vec<Diagnostic> {
+    let layout = SourceLayout::new(&analysis.source);
+    analysis
+        .diagnostics
         .iter()
         .map(|diag| Diagnostic {
-            range: lines.range(src, diag.primary),
+            range: to_range(&layout, diag.primary),
             severity: Some(match diag.severity {
                 Severity::Error => DiagnosticSeverity::ERROR,
                 Severity::Warning => DiagnosticSeverity::WARNING,
@@ -65,207 +43,214 @@ fn diagnostics_from_sink(src: &str, lines: &LineIndex, diags: &DiagSink) -> Vec<
         .collect()
 }
 
-fn semantic_tokens_from_spans(
-    src: &str,
-    lines: &LineIndex,
-    spans: Vec<(u32, u32, u32)>,
-) -> Vec<SemanticToken> {
-    let mut semantic_tokens = Vec::with_capacity(spans.len());
-    let mut prev_line = 0u32;
-    let mut prev_start = 0u32;
-    for (start_off, end_off, token_type) in spans {
-        let start = lines.position(src, start_off);
-        let end = lines.position(src, end_off);
-        if start.line != end.line || end.character <= start.character {
+pub(crate) fn semantic_tokens(analysis: &Analysis) -> Vec<SemanticToken> {
+    let layout = SourceLayout::new(&analysis.source);
+    let mut encoder = TokenEncoder::new();
+    for highlight in analysis.highlights() {
+        let token_type = highlight_token_type(highlight.kind);
+        let (start_line, start_char) = layout.line_utf16(highlight.start);
+        let (end_line, end_char) = layout.line_utf16(highlight.end);
+        if start_line == end_line {
+            encoder.push(
+                start_line,
+                start_char,
+                end_char.saturating_sub(start_char),
+                token_type,
+            );
             continue;
         }
-        let delta_line = start.line - prev_line;
+        push_multiline(
+            &mut encoder,
+            analysis,
+            highlight.start,
+            highlight.end,
+            token_type,
+        );
+    }
+    encoder.tokens
+}
+
+fn push_multiline(
+    encoder: &mut TokenEncoder,
+    analysis: &Analysis,
+    start: u32,
+    end: u32,
+    token_type: u32,
+) {
+    let layout = SourceLayout::new(&analysis.source);
+    let (start_line, start_char) = layout.line_utf16(start);
+    let source = &analysis.source;
+    let mut byte = start as usize;
+    let end_byte = (end as usize).min(source.len());
+    let mut line = start_line;
+    let mut first = true;
+    while byte < end_byte {
+        let rest = &source[byte..end_byte];
+        let segment_len = rest.find('\n').unwrap_or(end_byte - byte);
+        let trimmed = rest[..segment_len].trim_end_matches('\r');
+        let length = trimmed.encode_utf16().count() as u32;
+        let column = if first { start_char } else { 0 };
+        encoder.push(line, column, length, token_type);
+        byte += segment_len;
+        if byte < end_byte && source.as_bytes()[byte] == b'\n' {
+            byte += 1;
+        }
+        line += 1;
+        first = false;
+    }
+}
+
+struct TokenEncoder {
+    tokens: Vec<SemanticToken>,
+    prev_line: u32,
+    prev_start: u32,
+}
+
+impl TokenEncoder {
+    fn new() -> Self {
+        Self {
+            tokens: Vec::new(),
+            prev_line: 0,
+            prev_start: 0,
+        }
+    }
+
+    fn push(&mut self, line: u32, start: u32, length: u32, token_type: u32) {
+        if length == 0 {
+            return;
+        }
+        let delta_line = line.saturating_sub(self.prev_line);
         let delta_start = if delta_line == 0 {
-            start.character - prev_start
+            start.saturating_sub(self.prev_start)
         } else {
-            start.character
+            start
         };
-        semantic_tokens.push(SemanticToken {
+        self.tokens.push(SemanticToken {
             delta_line,
             delta_start,
-            length: end.character - start.character,
+            length,
             token_type,
             token_modifiers_bitset: 0,
         });
-        prev_line = start.line;
-        prev_start = start.character;
+        self.prev_line = line;
+        self.prev_start = start;
     }
-    semantic_tokens
 }
 
-fn collect_spans(
-    src: &str,
-    lexer_items: &[Result<Token, vela_base::Diag>],
-    interner: &Interner<Symbol>,
-) -> Vec<(u32, u32, u32)> {
-    let mut spans = Vec::new();
-    let tokens = lexer_items
+pub(crate) fn highlight_token_type(kind: HighlightKind) -> u32 {
+    match kind {
+        HighlightKind::Keyword => 0,
+        HighlightKind::Type => 1,
+        HighlightKind::Function => 2,
+        HighlightKind::Macro => 3,
+        HighlightKind::Variable => 4,
+        HighlightKind::Property => 5,
+        HighlightKind::EnumMember => 6,
+        HighlightKind::Number => 7,
+        HighlightKind::String => 8,
+        HighlightKind::Operator => 9,
+        HighlightKind::Comment => 10,
+    }
+}
+
+pub(crate) fn hover(analysis: &Analysis, position: Position) -> Option<Hover> {
+    let layout = SourceLayout::new(&analysis.source);
+    let offset = layout.offset_utf16(position.line, position.character);
+    let info = vela_inspect::semantic::hover(analysis, offset)?;
+    Some(Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: info.markdown,
+        }),
+        range: Some(to_range(&layout, info.span)),
+    })
+}
+
+pub(crate) fn definition(analysis: &Analysis, position: Position, uri: &Url) -> Option<Location> {
+    let layout = SourceLayout::new(&analysis.source);
+    let offset = layout.offset_utf16(position.line, position.character);
+    let span = vela_inspect::semantic::definition(analysis, offset)?;
+    Some(Location {
+        uri: uri.clone(),
+        range: to_range(&layout, span),
+    })
+}
+
+pub(crate) fn document_symbols(analysis: &Analysis) -> Vec<DocumentSymbol> {
+    let layout = SourceLayout::new(&analysis.source);
+    vela_inspect::semantic::symbols(analysis)
         .iter()
-        .filter_map(|item| item.as_ref().ok())
-        .filter_map(|tok| {
-            classify_token(tok, interner).map(|ty| (tok.span.start, tok.span.end, ty))
-        });
-    for (start, end, ty) in tokens {
-        push_segments(src, start, end, ty, &mut spans);
-    }
-    for (start, end) in CommentScanner::scan(src) {
-        push_segments(src, start, end, TOKEN_COMMENT, &mut spans);
-    }
-    spans.sort_unstable_by_key(|&(start, end, _)| (start, end));
-    spans
+        .map(|symbol| symbol_to_lsp(symbol, &layout))
+        .collect()
 }
 
-fn classify_token(tok: &Token, interner: &Interner<Symbol>) -> Option<u32> {
-    match tok.kind {
-        TokenKind::Ident(sym) => Some(classify_ident(interner.resolve(sym))),
-        TokenKind::Int(_) | TokenKind::Float(_) => Some(TOKEN_NUMBER),
-        TokenKind::String(_) | TokenKind::Char(_) => Some(TOKEN_STRING),
-        kind if is_operator(kind) => Some(TOKEN_OPERATOR),
-        _ => None,
-    }
-}
-
-fn classify_ident(text: &str) -> u32 {
-    if KEYWORDS.contains(&text) {
-        TOKEN_KEYWORD
-    } else if BUILTIN_TYPES.contains(&text) || text.chars().next().is_some_and(char::is_uppercase) {
-        TOKEN_TYPE
-    } else {
-        TOKEN_VARIABLE
+#[allow(deprecated)]
+fn symbol_to_lsp(info: &SymbolInfo, layout: &SourceLayout) -> DocumentSymbol {
+    DocumentSymbol {
+        name: info.name.clone(),
+        detail: (!info.detail.is_empty()).then(|| info.detail.clone()),
+        kind: symbol_kind(info.kind),
+        tags: None,
+        deprecated: None,
+        range: to_range(layout, info.span),
+        selection_range: to_range(layout, info.selection_span),
+        children: (!info.children.is_empty()).then(|| {
+            info.children
+                .iter()
+                .map(|child| symbol_to_lsp(child, layout))
+                .collect()
+        }),
     }
 }
 
-fn is_operator(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::ColonColon
-            | TokenKind::ColonEq
-            | TokenKind::Arrow
-            | TokenKind::FatArrow
-            | TokenKind::Eq
-            | TokenKind::EqEq
-            | TokenKind::Bang
-            | TokenKind::BangEq
-            | TokenKind::Lt
-            | TokenKind::LtEq
-            | TokenKind::Gt
-            | TokenKind::GtEq
-            | TokenKind::Plus
-            | TokenKind::PlusEq
-            | TokenKind::Minus
-            | TokenKind::MinusEq
-            | TokenKind::Star
-            | TokenKind::StarEq
-            | TokenKind::Slash
-            | TokenKind::SlashEq
-            | TokenKind::Pipe
-            | TokenKind::PipeGt
-            | TokenKind::AndAnd
-            | TokenKind::Amp
-            | TokenKind::OrOr
-            | TokenKind::Dot
-            | TokenKind::DotDot
-            | TokenKind::DotLBrace
-            | TokenKind::At
-            | TokenKind::Dollar
-    )
-}
-
-fn push_segments(src: &str, start: u32, end: u32, token_type: u32, out: &mut Vec<(u32, u32, u32)>) {
-    let end = (end as usize).min(src.len());
-    let mut seg_start = (start as usize).min(end);
-    while seg_start < end {
-        let seg_end = src[seg_start..end]
-            .find('\n')
-            .map_or(end, |rel| seg_start + rel);
-        let trimmed_end = src[seg_start..seg_end].trim_end_matches('\r').len() + seg_start;
-        if trimmed_end > seg_start {
-            out.push((seg_start as u32, trimmed_end as u32, token_type));
+fn symbol_kind(kind: SymbolCategory) -> SymbolKind {
+    match kind {
+        SymbolCategory::Function | SymbolCategory::Comptime | SymbolCategory::Macro => {
+            SymbolKind::FUNCTION
         }
-        if seg_end >= end {
-            break;
-        }
-        seg_start = seg_end + 1;
+        SymbolCategory::Data => SymbolKind::STRUCT,
+        SymbolCategory::Alias => SymbolKind::CLASS,
+        SymbolCategory::Trait => SymbolKind::INTERFACE,
+        SymbolCategory::Field => SymbolKind::FIELD,
+        SymbolCategory::Method => SymbolKind::METHOD,
+        SymbolCategory::Variant => SymbolKind::ENUM_MEMBER,
     }
 }
 
-struct CommentScanner<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-    comments: Vec<(u32, u32)>,
+pub(crate) fn completion_items(analysis: &Analysis, position: Position) -> Vec<CompletionItem> {
+    let layout = SourceLayout::new(&analysis.source);
+    let offset = layout.offset_utf16(position.line, position.character);
+    vela_inspect::semantic::completions(analysis, offset)
+        .into_iter()
+        .map(|candidate| CompletionItem {
+            label: candidate.label,
+            kind: Some(completion_kind(candidate.kind)),
+            detail: candidate.detail,
+            ..CompletionItem::default()
+        })
+        .collect()
 }
 
-impl<'a> CommentScanner<'a> {
-    fn scan(src: &'a str) -> Vec<(u32, u32)> {
-        let mut scanner = Self {
-            bytes: src.as_bytes(),
-            pos: 0,
-            comments: Vec::new(),
-        };
-        scanner.run();
-        scanner.comments
+fn completion_kind(kind: CompletionKind) -> CompletionItemKind {
+    match kind {
+        CompletionKind::Keyword => CompletionItemKind::KEYWORD,
+        CompletionKind::Type => CompletionItemKind::CLASS,
+        CompletionKind::Function | CompletionKind::Macro => CompletionItemKind::FUNCTION,
+        CompletionKind::Variable => CompletionItemKind::VARIABLE,
     }
+}
 
-    fn run(&mut self) {
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b'"' | b'\'' => {
-                    let quote = self.bytes[self.pos];
-                    self.pos = self.skip_quoted(self.pos + 1, quote);
-                }
-                b'/' if self.starts_with(b"//") => self.scan_line_comment(),
-                b'/' if self.starts_with(b"/*") => self.scan_block_comment(),
-                _ => self.pos += 1,
-            }
-        }
-    }
-
-    fn skip_quoted(&self, mut pos: usize, quote: u8) -> usize {
-        while pos < self.bytes.len() {
-            if self.bytes[pos] == b'\\' {
-                pos += 2;
-            } else if self.bytes[pos] == quote {
-                return pos + 1;
-            } else {
-                pos += 1;
-            }
-        }
-        pos
-    }
-
-    fn scan_line_comment(&mut self) {
-        let start = self.pos;
-        self.pos += 2;
-        while self.pos < self.bytes.len() && self.bytes[self.pos] != b'\n' {
-            self.pos += 1;
-        }
-        self.comments.push((start as u32, self.pos as u32));
-    }
-
-    fn scan_block_comment(&mut self) {
-        let start = self.pos;
-        self.pos += 2;
-        let mut depth = 1usize;
-        while self.pos < self.bytes.len() && depth > 0 {
-            if self.starts_with(b"/*") {
-                depth += 1;
-                self.pos += 2;
-            } else if self.starts_with(b"*/") {
-                depth -= 1;
-                self.pos += 2;
-            } else {
-                self.pos += 1;
-            }
-        }
-        self.comments.push((start as u32, self.pos as u32));
-    }
-
-    fn starts_with(&self, needle: &[u8]) -> bool {
-        self.bytes[self.pos..].starts_with(needle)
+pub(crate) fn to_range(layout: &SourceLayout, span: Span) -> Range {
+    let (start_line, start_character) = layout.line_utf16(span.start);
+    let (end_line, end_character) = layout.line_utf16(span.end);
+    Range {
+        start: Position {
+            line: start_line,
+            character: start_character,
+        },
+        end: Position {
+            line: end_line,
+            character: end_character,
+        },
     }
 }
