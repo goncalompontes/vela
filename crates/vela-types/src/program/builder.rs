@@ -21,7 +21,7 @@ pub(super) struct Builder<'d> {
 
 impl Builder<'_> {
     pub(super) fn build_root(&mut self, source: &str, diags: &mut DiagSink) {
-        let unit = parse_source(&self.interner, source, diags);
+        let unit = parse_source(&self.interner, source, FileId(0), diags);
         let items = unit.items.clone();
         self.units.push(Unit {
             source: source.to_owned(),
@@ -67,7 +67,8 @@ impl Builder<'_> {
                     continue;
                 };
                 self.loading.push(filename.clone());
-                let unit = parse_source(&self.interner, source, diags);
+                let file_id = FileId(self.units.len() as u32);
+                let unit = parse_source(&self.interner, source, file_id, diags);
                 let child_items = unit.items.clone();
                 self.units.push(Unit {
                     source: source.clone(),
@@ -351,9 +352,10 @@ impl Builder<'_> {
 fn parse_source(
     interner: &Interner<Symbol>,
     source: &str,
+    file_id: FileId,
     diags: &mut DiagSink,
 ) -> SourceUnit<Untyped> {
-    let lexer = Lexer::new(FileId(0), source, interner);
+    let lexer = Lexer::new(file_id, source, interner);
     let tree = vela_shrubbery::parse(lexer, diags);
     vela_macro::enforest(tree, interner, diags).unit
 }
