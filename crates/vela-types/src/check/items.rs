@@ -7,7 +7,10 @@ use vela_base::Span;
 
 use super::flow::FlowState;
 use super::resolve::ResolveCtx;
-use super::{DataInfo, DataKindInfo, FnSig, GenericParam, MethodEntry, TypeChecker};
+use super::{
+    CallInfo, DataInfo, DataKindInfo, FnSig, GenericParam, ImplInfo, MethodEntry, PatternInfo,
+    TypeChecker, ValueTarget,
+};
 use crate::program::{DefDecl, DefId, DefKind, ModuleId, Program, TypePath};
 use crate::types::{RefMode, TypeId, TypeKind, TypeStore};
 
@@ -16,13 +19,13 @@ pub struct CheckedProgram {
     pub types: TypeStore,
     pub def_types: HashMap<DefId, TypeId>,
     pub expr_types: HashMap<(usize, ExprId), TypeId>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ImplCheck {
-    pub module: ModuleId,
-    pub self_ty: TypeId,
-    pub methods: Vec<(FnDecl, FnSig)>,
+    pub fn_sigs: HashMap<DefId, FnSig>,
+    pub data_infos: HashMap<DefId, DataInfo>,
+    pub impls: Vec<ImplInfo>,
+    pub calls: HashMap<(usize, ExprId), CallInfo>,
+    pub values: HashMap<(usize, ExprId), ValueTarget>,
+    pub patterns: HashMap<(usize, vela_ast::PatId), PatternInfo>,
+    pub module_globals: HashMap<ModuleId, HashMap<vela_base::Symbol, TypeId>>,
 }
 
 impl TypeChecker<'_> {
@@ -124,7 +127,7 @@ impl TypeChecker<'_> {
 
     pub(crate) fn collect_impls(&mut self) {
         let impls = self.program.impls.clone();
-        for (module, decl) in impls {
+        for (impl_index, (module, decl)) in impls.into_iter().enumerate() {
             let unit = self.program.module(module).unit;
             let mut impl_ctx = ResolveCtx::new(module, unit, None);
             impl_ctx.add_params(&decl.type_params, &mut self.next_param);
@@ -147,7 +150,7 @@ impl TypeChecker<'_> {
                 None => None,
             };
             let mut methods = Vec::new();
-            for member in &decl.members {
+            for (method_index, member) in decl.members.iter().enumerate() {
                 let mut method_ctx = ResolveCtx::new(module, unit, Some(self_ty));
                 method_ctx.generics = impl_ctx.generics.clone();
                 method_ctx.add_params(&member.type_params, &mut self.next_param);
@@ -157,11 +160,13 @@ impl TypeChecker<'_> {
                     self_ty,
                     sig: sig.clone(),
                     name: member.name,
+                    impl_index,
+                    method_index,
                 });
                 methods.push((member.clone(), sig));
             }
             self.check_trait_members(module, trait_def, &decl, self_ty, &methods);
-            self.impl_checks.push(ImplCheck {
+            self.impl_infos.push(ImplInfo {
                 module,
                 self_ty,
                 methods,
@@ -317,7 +322,7 @@ impl TypeChecker<'_> {
     }
 
     pub(crate) fn check_impl_bodies(&mut self) {
-        let checks = self.impl_checks.clone();
+        let checks = self.impl_infos.clone();
         for check in checks {
             for (decl, sig) in &check.methods {
                 self.check_fn_body(decl, sig, check.module, Some(check.self_ty));

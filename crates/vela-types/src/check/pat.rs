@@ -6,7 +6,7 @@ use vela_ast::{PatId, PatKind};
 use vela_base::Span;
 
 use super::flow::LocalId;
-use super::{DataKindInfo, TypeChecker};
+use super::{DataKindInfo, PatternInfo, TypeChecker};
 use crate::program::DefId;
 use crate::types::{RefMode, Row, TypeId, TypeKind};
 
@@ -34,7 +34,7 @@ impl TypeChecker<'_> {
     ) -> PatternResult {
         let kind = self.current_unit().unit.pat(id).kind.clone();
         let expected = self.store.resolve_var(expected);
-        match kind {
+        let result = match kind {
             PatKind::Error { .. } => PatternResult::default(),
             PatKind::Wildcard { .. } => PatternResult {
                 catch_all: true,
@@ -92,7 +92,22 @@ impl TypeChecker<'_> {
                     catch_all: true,
                 }
             }
-        }
+        };
+        self.record_pattern(id, &result);
+        result
+    }
+
+    fn record_pattern(&mut self, id: PatId, result: &PatternResult) {
+        let bindings = result
+            .binds
+            .iter()
+            .filter_map(|(name, local)| self.local_type(*local).map(|ty| (*name, ty)))
+            .collect();
+        let variant = result
+            .matched_variant
+            .and_then(|(def, name)| self.variant_index_of(def, name).map(|index| (def, index)));
+        self.patterns
+            .insert((self.unit_index, id), PatternInfo { bindings, variant });
     }
 
     fn tuple_pattern_types(&mut self, expected: TypeId, len: usize, span: Span) -> Vec<TypeId> {

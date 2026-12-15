@@ -16,38 +16,44 @@ mod widen;
 
 use std::collections::HashMap;
 
-use vela_ast::{DataKind, ExprId};
+use vela_ast::{DataKind, ExprId, FnDecl};
 use vela_base::{DiagSink, Symbol};
 
 use crate::program::{DefDecl, DefId, ModuleId, Program};
-use crate::types::{ParamId, TypeId, TypeStore};
+use crate::types::{ParamId, RowVar, TypeId, TypeStore};
 
 use flow::{FlowState, LocalId};
 pub use items::CheckedProgram;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct GenericParam {
+pub struct GenericParam {
     pub symbol: Symbol,
     pub id: ParamId,
     pub used_type: bool,
     pub used_row: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Subst {
+    pub types: HashMap<ParamId, TypeId>,
+    pub rows: HashMap<ParamId, RowVar>,
+}
+
 #[derive(Debug, Clone)]
-pub(crate) struct FnSig {
+pub struct FnSig {
     pub generics: Vec<GenericParam>,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct DataInfo {
+pub struct DataInfo {
     pub generics: Vec<GenericParam>,
     pub kind: DataKindInfo,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) enum DataKindInfo {
+pub enum DataKindInfo {
     Record(Vec<(Symbol, TypeId)>),
     #[allow(dead_code)]
     Tuple(Vec<TypeId>),
@@ -55,15 +61,76 @@ pub(crate) enum DataKindInfo {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct TraitInfo {
+pub struct TraitInfo {
     pub members: Vec<(Symbol, TypeId)>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct MethodEntry {
+pub struct MethodEntry {
     pub self_ty: TypeId,
     pub sig: FnSig,
     pub name: Symbol,
+    pub impl_index: usize,
+    pub method_index: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplInfo {
+    pub module: ModuleId,
+    pub self_ty: TypeId,
+    pub methods: Vec<(FnDecl, FnSig)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinFn {
+    Println,
+    Panic,
+}
+
+#[derive(Debug, Clone)]
+pub enum CallTarget {
+    Function {
+        def: DefId,
+        subst: Subst,
+    },
+    Method {
+        impl_index: usize,
+        method_index: usize,
+        subst: Subst,
+    },
+    Variant {
+        enum_def: DefId,
+        variant_index: usize,
+        enum_args: Vec<TypeId>,
+    },
+    Builtin(BuiltinFn),
+    Indirect,
+}
+
+#[derive(Debug, Clone)]
+pub struct CallInfo {
+    pub target: CallTarget,
+    pub params: Vec<TypeId>,
+    pub ret: TypeId,
+}
+
+#[derive(Debug, Clone)]
+pub enum ValueTarget {
+    Function {
+        def: DefId,
+        subst: Subst,
+    },
+    Variant {
+        enum_def: DefId,
+        variant_index: usize,
+        enum_args: Vec<TypeId>,
+    },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PatternInfo {
+    pub bindings: Vec<(Symbol, TypeId)>,
+    pub variant: Option<(DefId, usize)>,
 }
 
 pub struct TypeChecker<'d> {
@@ -86,7 +153,10 @@ pub struct TypeChecker<'d> {
     pub(crate) self_ty: Option<TypeId>,
     pub(crate) expr_types: HashMap<(usize, ExprId), TypeId>,
     pub(crate) def_types: HashMap<DefId, TypeId>,
-    pub(crate) impl_checks: Vec<items::ImplCheck>,
+    pub(crate) impl_infos: Vec<ImplInfo>,
+    pub(crate) calls: HashMap<(usize, ExprId), CallInfo>,
+    pub(crate) values: HashMap<(usize, ExprId), ValueTarget>,
+    pub(crate) patterns: HashMap<(usize, vela_ast::PatId), PatternInfo>,
     pub(crate) alias_stack: Vec<DefId>,
     pub(crate) current_generics: Vec<GenericParam>,
 }
@@ -115,7 +185,10 @@ impl<'d> TypeChecker<'d> {
             self_ty: None,
             expr_types: HashMap::new(),
             def_types: HashMap::new(),
-            impl_checks: Vec::new(),
+            impl_infos: Vec::new(),
+            calls: HashMap::new(),
+            values: HashMap::new(),
+            patterns: HashMap::new(),
             alias_stack: Vec::new(),
             current_generics: Vec::new(),
         }
@@ -129,6 +202,13 @@ impl<'d> TypeChecker<'d> {
             types: self.store,
             def_types: self.def_types,
             expr_types: self.expr_types,
+            fn_sigs: self.fn_sigs,
+            data_infos: self.data_infos,
+            impls: self.impl_infos,
+            calls: self.calls,
+            values: self.values,
+            patterns: self.patterns,
+            module_globals: self.module_globals,
         }
     }
 
@@ -176,6 +256,16 @@ impl<'d> TypeChecker<'d> {
             .interner
             .resolve(self.program.def(def).name)
             .to_owned()
+    }
+
+    pub(crate) fn variant_index_of(&self, def: DefId, name: Symbol) -> Option<usize> {
+        let DefDecl::Data(decl) = self.program.def(def).decl.clone() else {
+            return None;
+        };
+        let DataKind::Variant(variants) = decl.kind else {
+            return None;
+        };
+        variants.iter().position(|variant| variant.name == name)
     }
     pub(crate) fn reset_function_state(
         &mut self,

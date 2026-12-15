@@ -8,8 +8,11 @@ use std::collections::HashMap;
 
 use vela_base::{Diag, DiagSink};
 
-pub use check::{CheckedProgram, TypeChecker, check_program};
-pub use program::{DefId, DefKind, ModuleId, Program, TypePath, ValuePath};
+pub use check::{
+    BuiltinFn, CallInfo, CallTarget, CheckedProgram, DataInfo, DataKindInfo, FnSig, GenericParam,
+    ImplInfo, MethodEntry, PatternInfo, Subst, TypeChecker, ValueTarget, check_program,
+};
+pub use program::{DefDecl, DefId, DefKind, ModuleId, Program, TypePath, ValuePath};
 pub use types::{
     FloatTy, IntTy, ParamId, RefMode, Row, RowTail, RowVar, TypeId, TypeKind, TypeStore,
 };

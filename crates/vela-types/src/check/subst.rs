@@ -6,7 +6,7 @@ use vela_ast::TypeExprId;
 use vela_base::Span;
 
 use super::resolve::ResolveCtx;
-use super::{FnSig, MethodEntry, TraitInfo, TypeChecker};
+use super::{FnSig, MethodEntry, Subst, TraitInfo, TypeChecker};
 use crate::program::{DefDecl, DefId};
 use crate::types::{ParamId, Row, RowTail, RowVar, TypeId, TypeKind};
 
@@ -120,49 +120,51 @@ impl TypeChecker<'_> {
         Row { fields, tail }
     }
 
-    pub(crate) fn instantiate_sig(&mut self, sig: &FnSig) -> (Vec<TypeId>, TypeId) {
-        let mut type_map = HashMap::new();
-        let mut row_map = HashMap::new();
+    pub(crate) fn instantiate_sig_full(&mut self, sig: &FnSig) -> (Subst, Vec<TypeId>, TypeId) {
+        let mut subst = Subst::default();
         for param in &sig.generics {
             if param.used_type {
-                type_map.insert(param.id, self.store.fresh_type_var());
+                subst.types.insert(param.id, self.store.fresh_type_var());
             }
             if param.used_row {
-                row_map.insert(param.id, self.store.fresh_row_var(BTreeSet::new()));
+                subst
+                    .rows
+                    .insert(param.id, self.store.fresh_row_var(BTreeSet::new()));
             }
         }
         let params = sig
             .params
             .iter()
-            .map(|&param| self.substitute_type(param, &type_map, &row_map))
+            .map(|&param| self.substitute_type(param, &subst.types, &subst.rows))
             .collect();
-        let ret = self.substitute_type(sig.ret, &type_map, &row_map);
-        (params, ret)
+        let ret = self.substitute_type(sig.ret, &subst.types, &subst.rows);
+        (subst, params, ret)
     }
 
-    pub(crate) fn instantiate_method(
+    pub(crate) fn instantiate_method_full(
         &mut self,
         entry: &MethodEntry,
-    ) -> (TypeId, Vec<TypeId>, TypeId) {
-        let mut type_map = HashMap::new();
-        let mut row_map = HashMap::new();
+    ) -> (TypeId, Vec<TypeId>, TypeId, Subst) {
+        let mut subst = Subst::default();
         for param in &entry.sig.generics {
             if param.used_type {
-                type_map.insert(param.id, self.store.fresh_type_var());
+                subst.types.insert(param.id, self.store.fresh_type_var());
             }
             if param.used_row {
-                row_map.insert(param.id, self.store.fresh_row_var(BTreeSet::new()));
+                subst
+                    .rows
+                    .insert(param.id, self.store.fresh_row_var(BTreeSet::new()));
             }
         }
-        let self_ty = self.substitute_type(entry.self_ty, &type_map, &row_map);
+        let self_ty = self.substitute_type(entry.self_ty, &subst.types, &subst.rows);
         let params = entry
             .sig
             .params
             .iter()
-            .map(|&param| self.substitute_type(param, &type_map, &row_map))
+            .map(|&param| self.substitute_type(param, &subst.types, &subst.rows))
             .collect();
-        let ret = self.substitute_type(entry.sig.ret, &type_map, &row_map);
-        (self_ty, params, ret)
+        let ret = self.substitute_type(entry.sig.ret, &subst.types, &subst.rows);
+        (self_ty, params, ret, subst)
     }
 
     pub(crate) fn substitute_for_data(

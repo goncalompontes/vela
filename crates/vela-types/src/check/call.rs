@@ -5,38 +5,59 @@ use std::collections::BTreeSet;
 use vela_ast::{ExprId, ExprKind, Path};
 use vela_base::{Span, Symbol};
 
-use super::{DataKindInfo, TypeChecker};
+use super::{BuiltinFn, CallInfo, CallTarget, DataKindInfo, MethodEntry, TypeChecker};
 use crate::program::{DefDecl, DefId, DefKind, ValuePath};
 use crate::types::{RefMode, TypeId, TypeKind};
+
+pub(crate) struct CallOutcome {
+    pub ty: TypeId,
+    pub info: Option<CallInfo>,
+}
+
+impl CallOutcome {
+    fn plain(ty: TypeId) -> Self {
+        Self { ty, info: None }
+    }
+
+    fn target(ty: TypeId, target: CallTarget, params: Vec<TypeId>) -> Self {
+        Self {
+            ty,
+            info: Some(CallInfo {
+                target,
+                params,
+                ret: ty,
+            }),
+        }
+    }
+}
 
 impl TypeChecker<'_> {
     pub(crate) fn check_call_expr(
         &mut self,
-        _call_id: ExprId,
+        call_id: ExprId,
         callee: ExprId,
         args: &[ExprId],
         span: Span,
         expected: Option<TypeId>,
     ) -> TypeId {
         let callee_kind = self.current_expr_kind(callee);
-        match &callee_kind {
+        let outcome = match &callee_kind {
             ExprKind::Ident { name, span: cspan } => {
                 self.call_ident(*name, *cspan, args, span, expected)
             }
-            ExprKind::Path { path, .. } => {
-                match self.program.resolve_value_path(self.module, path) {
-                    Ok(ValuePath::Def(def)) => self.static_call(def, args, span),
-                    Ok(ValuePath::Variant {
-                        enum_def,
-                        variant_index,
-                    }) => self.variant_ctor_call(enum_def, variant_index, args, span, expected),
-                    Err(error) => {
-                        self.error_at(span, error);
-                        self.check_args_untyped(args);
-                        self.store.error
-                    }
+            ExprKind::Path { path, .. } => match self.program.resolve_value_path(self.module, path)
+            {
+                Ok(ValuePath::Def(def)) => self.static_call(def, args, span),
+                Ok(ValuePath::Variant {
+                    enum_def,
+                    variant_index,
+                }) => self.variant_ctor_call(enum_def, variant_index, args, span, expected),
+                Err(error) => {
+                    self.error_at(span, error);
+                    self.check_args_untyped(args);
+                    CallOutcome::plain(self.store.error)
                 }
-            }
+            },
             ExprKind::Field { target, field, .. } => {
                 self.method_or_field_call(callee, *target, *field, args, span)
             }
@@ -44,7 +65,11 @@ impl TypeChecker<'_> {
                 let callee_ty = self.check_expr(callee, None);
                 self.call_function_value(callee_ty, args, span)
             }
+        };
+        if let Some(info) = outcome.info {
+            self.calls.insert((self.unit_index, call_id), info);
         }
+        outcome.ty
     }
 
     fn call_ident(
@@ -54,13 +79,13 @@ impl TypeChecker<'_> {
         args: &[ExprId],
         span: Span,
         expected: Option<TypeId>,
-    ) -> TypeId {
+    ) -> CallOutcome {
         if let Some(local) = self.lookup_local(name) {
             if self.flow.uninit.contains(&local) {
                 let text = self.program.interner.resolve(name).to_owned();
                 self.error_at(name_span, format!("use of uninitialized variable `{text}`"));
                 self.check_args_untyped(args);
-                return self.store.error;
+                return CallOutcome::plain(self.store.error);
             }
             let callee_ty = self.local_type(local).unwrap_or(self.store.error);
             return self.call_function_value(callee_ty, args, span);
@@ -79,8 +104,7 @@ impl TypeChecker<'_> {
             }
             Err(_) => {}
         }
-        if let Some(ty) = self.expected_variant_ctor(name, expected) {
-            let _ = ty;
+        if self.expected_variant_ctor(name, expected).is_some() {
             return self.variant_ctor_from_expected(name, args, span, expected);
         }
         let text = self.program.interner.resolve(name).to_owned();
@@ -89,7 +113,7 @@ impl TypeChecker<'_> {
         }
         self.error_at(span, format!("unknown function or constructor `{text}`"));
         self.check_args_untyped(args);
-        self.store.error
+        CallOutcome::plain(self.store.error)
     }
 
     fn expected_variant_ctor(&self, name: Symbol, expected: Option<TypeId>) -> Option<TypeId> {
@@ -106,49 +130,54 @@ impl TypeChecker<'_> {
         args: &[ExprId],
         span: Span,
         expected: Option<TypeId>,
-    ) -> TypeId {
+    ) -> CallOutcome {
         let expected = expected.expect("expected variant");
         let expected = self.store.resolve_var(expected);
         let TypeKind::Enum { def, .. } = self.store.kind(expected).clone() else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let DefDecl::Data(decl) = self.program.def(def).decl.clone() else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let vela_ast::DataKind::Variant(variants) = &decl.kind else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let Some(index) = variants.iter().position(|variant| variant.name == name) else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         self.variant_ctor_call(def, index, args, span, Some(expected))
     }
 
-    fn static_call(&mut self, def: DefId, args: &[ExprId], span: Span) -> TypeId {
+    fn static_call(&mut self, def: DefId, args: &[ExprId], span: Span) -> CallOutcome {
         if self.program.def(def).kind != DefKind::Function {
             let name = self.program.def_name(def).to_owned();
             self.error_at(span, format!("`{name}` is not a function"));
             self.check_args_untyped(args);
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         }
         let Some(sig) = self.fn_sigs.get(&def).cloned() else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
-        let (params, ret) = self.instantiate_sig(&sig);
+        let (subst, params, ret) = self.instantiate_sig_full(&sig);
         self.check_arg_list(args, &params, span);
-        ret
+        CallOutcome::target(ret, CallTarget::Function { def, subst }, params)
     }
 
-    fn call_function_value(&mut self, callee_ty: TypeId, args: &[ExprId], span: Span) -> TypeId {
+    fn call_function_value(
+        &mut self,
+        callee_ty: TypeId,
+        args: &[ExprId],
+        span: Span,
+    ) -> CallOutcome {
         let callee_ty = self.store.resolve_var(callee_ty);
         match self.store.kind(callee_ty).clone() {
             TypeKind::Error => {
                 self.check_args_untyped(args);
-                self.store.error
+                CallOutcome::plain(self.store.error)
             }
             TypeKind::Fn { params, ret } => {
                 self.check_arg_list(args, &params, span);
-                ret
+                CallOutcome::target(ret, CallTarget::Indirect, params)
             }
             _ => {
                 self.error_at(
@@ -159,7 +188,7 @@ impl TypeChecker<'_> {
                     ),
                 );
                 self.check_args_untyped(args);
-                self.store.error
+                CallOutcome::plain(self.store.error)
             }
         }
     }
@@ -189,7 +218,7 @@ impl TypeChecker<'_> {
         }
     }
 
-    fn builtin_call(&mut self, name: &str, args: &[ExprId], span: Span) -> TypeId {
+    fn builtin_call(&mut self, name: &str, args: &[ExprId], span: Span) -> CallOutcome {
         let str_ref = self.store.alloc(TypeKind::Ref {
             kind: RefMode::Shared,
             inner: self.store.str_ty,
@@ -200,11 +229,17 @@ impl TypeChecker<'_> {
         } else {
             let _ = self.check_expr(args[0], Some(str_ref));
         }
-        if name == "panic" {
+        let builtin = if name == "panic" {
+            BuiltinFn::Panic
+        } else {
+            BuiltinFn::Println
+        };
+        let ret = if builtin == BuiltinFn::Panic {
             self.store.never
         } else {
             self.store.unit
-        }
+        };
+        CallOutcome::target(ret, CallTarget::Builtin(builtin), vec![str_ref])
     }
 
     pub(crate) fn variant_ctor_call(
@@ -214,17 +249,17 @@ impl TypeChecker<'_> {
         args: &[ExprId],
         span: Span,
         expected: Option<TypeId>,
-    ) -> TypeId {
+    ) -> CallOutcome {
         let DefDecl::Data(decl) = self.program.def(enum_def).decl.clone() else {
             self.error_at(span, "variant path does not refer to an enum");
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let vela_ast::DataKind::Variant(variants) = &decl.kind else {
             self.error_at(span, "variant path does not refer to an enum");
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let Some(variant) = variants.get(variant_index) else {
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         let variant_name = variant.name;
         let enum_args = self.variant_args(enum_def, &decl, expected, span);
@@ -245,18 +280,22 @@ impl TypeChecker<'_> {
                 _ => None,
             })
             .unwrap_or_default();
-        if args.is_empty() && payload_types.is_empty() {
-            // unit variant called like `Enum::Unit()`
-        } else {
+        if !(args.is_empty() && payload_types.is_empty()) {
             self.check_arg_list(args, &payload_types, span);
         }
         let mut tags = BTreeSet::new();
         tags.insert(variant_name);
-        self.store.alloc(TypeKind::Enum {
+        let ret = self.store.alloc(TypeKind::Enum {
             def: enum_def,
-            args: enum_args,
+            args: enum_args.clone(),
             tags,
-        })
+        });
+        let target = CallTarget::Variant {
+            enum_def,
+            variant_index,
+            enum_args,
+        };
+        CallOutcome::target(ret, target, payload_types)
     }
 
     fn method_or_field_call(
@@ -266,7 +305,7 @@ impl TypeChecker<'_> {
         field: Symbol,
         args: &[ExprId],
         span: Span,
-    ) -> TypeId {
+    ) -> CallOutcome {
         let recv_ty = self.check_expr(target, None);
         let recv_base = self.auto_deref_type(recv_ty);
         for index in 0..self.methods.len() {
@@ -274,33 +313,9 @@ impl TypeChecker<'_> {
             if entry.name != field {
                 continue;
             }
-            let (self_inst, params, ret) = self.instantiate_method(&entry);
-            let compatible = self.store.coerce(recv_base, self_inst).is_ok()
-                || self.store.coerce(self_inst, recv_base).is_ok();
-            if !compatible {
-                continue;
+            if let Some(outcome) = self.try_method(entry, target, &recv_base, args, span) {
+                return outcome;
             }
-            if params.is_empty() {
-                self.error_at(span, "method requires a receiver parameter");
-                self.check_args_untyped(args);
-                return self.store.error;
-            }
-            let receiver_param = self.store.resolve_var(params[0]);
-            if let TypeKind::Ref { kind, inner } = self.store.kind(receiver_param).clone()
-                && matches!(kind, RefMode::Mutable | RefMode::Own | RefMode::Out)
-            {
-                if let Some(place) = self.resolve_place(target) {
-                    if let Err(error) = self.place_writable(&place) {
-                        self.error_at(span, error);
-                    } else {
-                        self.widen_receiver_place(&place, inner);
-                    }
-                } else {
-                    self.error_at(span, "mutable method requires a place receiver");
-                }
-            }
-            self.check_arg_list(args, &params[1..], span);
-            return ret;
         }
         let Ok(field_ty) = self.field_type(recv_ty, field) else {
             let callee_ty = self.check_expr(callee, None);
@@ -313,8 +328,50 @@ impl TypeChecker<'_> {
             let name = self.program.interner.resolve(field).to_owned();
             self.error_at(span, format!("unknown method or field `{name}`"));
             self.check_args_untyped(args);
-            return self.store.error;
+            return CallOutcome::plain(self.store.error);
         };
         self.call_function_value(field_ty, args, span)
+    }
+
+    fn try_method(
+        &mut self,
+        entry: MethodEntry,
+        target: ExprId,
+        recv_base: &TypeId,
+        args: &[ExprId],
+        span: Span,
+    ) -> Option<CallOutcome> {
+        let (self_inst, params, ret, subst) = self.instantiate_method_full(&entry);
+        let compatible = self.store.coerce(*recv_base, self_inst).is_ok()
+            || self.store.coerce(self_inst, *recv_base).is_ok();
+        if !compatible {
+            return None;
+        }
+        if params.is_empty() {
+            self.error_at(span, "method requires a receiver parameter");
+            self.check_args_untyped(args);
+            return Some(CallOutcome::plain(self.store.error));
+        }
+        let receiver_param = self.store.resolve_var(params[0]);
+        if let TypeKind::Ref { kind, inner } = self.store.kind(receiver_param).clone()
+            && matches!(kind, RefMode::Mutable | RefMode::Own | RefMode::Out)
+        {
+            if let Some(place) = self.resolve_place(target) {
+                if let Err(error) = self.place_writable(&place) {
+                    self.error_at(span, error);
+                } else {
+                    self.widen_receiver_place(&place, inner);
+                }
+            } else {
+                self.error_at(span, "mutable method requires a place receiver");
+            }
+        }
+        self.check_arg_list(args, &params[1..], span);
+        let method = CallTarget::Method {
+            impl_index: entry.impl_index,
+            method_index: entry.method_index,
+            subst,
+        };
+        Some(CallOutcome::target(ret, method, params))
     }
 }
