@@ -26,8 +26,8 @@ Source (.vl)
   │                   row unification, tagged-union flow refinement, ref modes, trait impls
   │                   └─► Produces CheckedProgram + type diagnostics for LSP/CLI
   ▼
-[6. vela-mir]         Monomorphization -> MIR CFG -> Polonius origin/loan & !Move/@linear checker
-  │
+[6. vela-mir]         Monomorphization -> CFG MIR -> init/move/drop, loans/origins,
+  │                   Polonius-style alias checking, !Move and @linear checks
   ▼
 [7. vela-codegen]     Backend trait -> QBE IR -> Native binary (via qbe + cc)
 ```
@@ -46,7 +46,7 @@ Source (.vl)
 
 ## 3. LSP-First Design (`vela-lsp` & Editor Support)
 
-`vela-lsp` runs the non-incremental pass pipeline up through `vela-types` (and optionally `vela-mir`) on open `.vl` buffers to produce an immutable `AnalysisSnapshot`:
+`vela-lsp` runs the non-incremental pass pipeline up through `vela-types` and `vela-mir` on open `.vl` buffers to produce an immutable analysis snapshot:
 - **Diagnostics**: Multi-span errors mapped back through macro expansion traces.
 - **Span Index**: Binary-searchable `Span → (ExprId | DefId | TypeId)` map for **hover types**, **go-to-definition**, and **semantic tokens**.
 - **Scope/Row Completion**: Symbol table + row-field lookup for `r.` completions.
@@ -64,8 +64,8 @@ Source (.vl)
 | `vela-macro` | Tier 1 hygienic macro expander, `ScopeSet`, binding spaces, Pratt enforester |
 | `vela-ast` | `Phase`-parameterized AST (`ExprF`, `PatF`, `TypeExprF`) |
 | `vela-types` | Program/Module tree, path resolution, bidirectional type checker, row/tagged-union unification and refinement, reference modes, trait impl checks (Tier 2 staging planned) |
-| `vela-mir` | Monomorphizer, MIR CFG, Polonius borrow checker, `!Move` & `@linear` checker |
+| `vela-mir` | Monomorphization, CFG MIR with typed places/projections, init/move/drop and `@linear` analysis, loans/origins and Polonius-style borrow checking, text/JSON/DOT dumps |
 | `vela-codegen` | Backend trait + QBE IR emitter |
-| `vela-inspect` | Front-end analysis pipeline (tokens/Shrubbery/AST + typed diagnostics) with text, JSON, and DOT renderers |
+| `vela-inspect` | Front-end analysis pipeline (tokens/Shrubbery/AST + typed diagnostics + MIR) with text, JSON, and DOT renderers |
 | `vela-lsp` | Language Server Protocol binary (`tower-lsp`) |
 | `velac` | Compiler driver CLI, dump subcommands, and local AST playground |

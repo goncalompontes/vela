@@ -35,6 +35,7 @@ cargo test
 ```bash
 cargo run -p velac -- check program.vl
 cargo run -p velac -- ast program.vl          # add --json or --dot for machine output
+cargo run -p velac -- mir program.vl          # CFG, typed places, loans, origins
 cargo run -p velac -- shrub --dot program.vl | dot -Tsvg > shrub.svg
 cargo run -p velac -- playground              # live AST/shrubbery/token explorer at :7878
 ```

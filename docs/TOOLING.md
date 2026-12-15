@@ -6,8 +6,9 @@ front-end can be explored directly while the language is under construction.
 ## CLI
 
 `velac` runs the full front-end pipeline (lexer → Shrubbery tree → enforested
-AST) and can dump any stage. Diagnostics always go to stderr so JSON and DOT
-output remain clean on stdout. Use `-` as the file name to read from stdin.
+AST → typed program → monomorphized MIR) and can dump any stage. Diagnostics
+always go to stderr so JSON and DOT output remain clean on stdout. Use `-` as the
+file name to read from stdin.
 
 ```bash
 cargo run -p velac -- check program.vl
@@ -19,6 +20,9 @@ cargo run -p velac -- shrub --dot program.vl | dot -Tsvg > shrub.svg
 cargo run -p velac -- ast program.vl               # indented AST with expr IDs
 cargo run -p velac -- ast --json program.vl
 cargo run -p velac -- ast --dot program.vl | dot -Tsvg > ast.svg
+cargo run -p velac -- mir program.vl               # MIR CFG, loans, origins
+cargo run -p velac -- mir --json program.vl
+cargo run -p velac -- mir --dot program.vl | dot -Tsvg > mir.svg
 ```
 
 `velac program.vl` is shorthand for `velac check program.vl`.
@@ -28,8 +32,14 @@ operator/type/pattern names, and variable-binding annotations (for example
 `Ident a -> binding #0`), which makes macro hygiene and scope resolution easy to
 follow by hand.
 
-`--dot` emits Graphviz DOT for AST or Shrubbery trees, suitable for
-`dot -Tsvg`/`dot -Tpng` or any Graphviz viewer.
+`--dot` emits Graphviz DOT for AST, Shrubbery, or MIR control-flow graphs,
+suitable for `dot -Tsvg`/`dot -Tpng` or any Graphviz viewer.
+
+The MIR text dump shows monomorphized bodies, typed locals and projections,
+statements/terminators, and the loans, origins, and subset constraints computed
+by the borrow checker. MIR diagnostics (initialization, moves, drops, `@linear`,
+`!Move`, and borrow conflicts) appear alongside lexer/parser/type diagnostics in
+`velac check`, the LSP, and the playground.
 
 ## Interactive Playground
 
@@ -89,6 +99,8 @@ The JSON payload returned by `/api/analyze` (and built by
 - `shrub` and `ast`: generic tree nodes (`kind`, `label`, optional byte/UTF-16
   spans and line/column, `children`) ready for rendering.
 - `bindings`: id, name, scope IDs, span, line/column.
+- `mir`: monomorphized bodies with locals, blocks, statements/terminators,
+  loans, origins, and subset constraints (or `null` if earlier phases failed).
 - `astDot` / `shrubDot`: Graphviz DOT strings.
 
 UTF-16 offsets match browser textarea selection indices, which keeps
@@ -110,7 +122,9 @@ if !analysis.has_errors() {
 ```
 
 It retains the lexer tokens, Shrubbery tree, `EnforestOutput` (unit, bindings,
-identifier resolutions), and diagnostics for each source.
+identifier resolutions), diagnostics, and—when type checking succeeds—the
+monomorphized `MirProgram` exposed through `mir_text()`, `mir_json()`, and
+`mir_dot()`.
 
 ## Related tools and inspiration
 
@@ -128,10 +142,9 @@ The workflow borrows ideas from the wider compiler tooling ecosystem:
 - **Compiler Explorer** — fast, browser-based experimentation with compiler
   stages.
 
-Natural follow-ups for Vela once middle-end crates exist: dump `vela-types`
-(row unification, trait resolution) and `vela-mir` (Polonius borrow checking)
-stages in the same tree view, add a query/pattern search box, and expose the
-analysis snapshot through the LSP as custom AST-view requests.
+Natural follow-ups for Vela: expose the typed HIR and MIR fact tables in the
+playground tree view, add a query/pattern search box, and expose the analysis
+snapshot through the LSP as custom AST-view requests.
 
 
 ## Language Server (`vela-lsp`)

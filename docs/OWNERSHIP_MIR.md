@@ -76,3 +76,46 @@ Unlike languages that assume every value is freely relocatable by `memcpy`, Vela
 The following are intentionally deferred from Core v0.1, with clean extension points in this model:
 - **Mezzo-style Adoption & Abandon**: Dynamic ownership escape hatches for cyclic graphs and shared caches.
 - **Full Effect / Capability Capture Sets**: Generalizing origins `O` to track algebraic effects and scoped capabilities.
+
+---
+
+## 7. Implemented v0.1 MIR (`vela-mir`)
+
+The first implemented slice lowers the typed `CheckedProgram` after monomorphization and runs ownership checks on the resulting CFG.
+
+### Monomorphization & Typed Lowering
+- Generic free functions and `impl` methods are instantiated per call. A `MonoKey` records the callee plus concrete type/row substitutions; identical keys are deduplicated with a deterministic ordered map.
+- Roots are all non-generic functions, or only `main` when it exists. Generic roots are reached through concrete call sites.
+- Typed facts persisted on `CheckedProgram` for lowering: resolved function signatures, instantiated call targets (function/method/variant/builtin), static value targets, pattern binding types and variant indices, data layouts, field/variant types, module globals, and per-expression types.
+- Method receivers, implicit call-mode borrows, and variant constructors lower to explicit MIR borrow/aggregate operations.
+
+### CFG MIR
+- `MirBody` contains locals (return place at `_0`, parameters next, then temporaries), basic blocks, statements, terminators, loans, origins, and subset constraints.
+- Places are a local plus projections: `Deref`, `Field`, `TupleField`, `Index`, `Downcast`, and `VariantField`. Each typed projection retains its resolved type so codegen and later passes do not re-derive it.
+- Statements cover assignment, explicit `Drop`, `StorageLive`/`StorageDead`, and no-op; rvalues include use/copy/move, borrow, binary/unary operations, aggregates (tuple/array/record/nominal/variant), calls, `len`, and `discriminant`.
+- Terminators cover `Goto`, boolean `Switch`, `SwitchVariant`, `Return`, and `Unreachable`.
+- `if`, `while`, `loop`, `for`, `match`, records, tuples, arrays, variant construction, and pattern destructuring lower to structured CFG blocks.
+
+### Initialization, Moves, Drops, and `@linear`
+- A forward dataflow computes per-place `Uninit | Init | Moved | MaybeMoved` states at every reachable CFG point. Reads/moves require definite initialization; moves mark the place and its descendants; writes reinitialize them.
+- `Drop` insertion runs at scope/function exits in reverse declaration order. Non-`Copy`, non-`@linear` locals/parameters with drop glue emit `Drop`; moved values simply make the drop a no-op.
+- `@linear` is parsed as a data-declaration attribute. Linear values are non-`Copy`, cannot be implicitly dropped or overwritten while initialized, and must be moved/consumed on every returning path.
+- Moves out of a borrowed place (`Deref`) are rejected, and `out` parameter pointees must be initialized on every return path.
+
+### Loans, Origins & Polonius-Style Borrow Checking
+- Each `ref place` / `mut place` creates a `Loan` with an owned `Origin`. Call results that return references create a fresh origin; argument origins are connected with `Origin ⊆ Result` subset constraints.
+- Origin-flow dataflow tracks which origin sets each local reference may hold at CFG points. Backward liveness computes live origins at each statement; subset constraints propagate liveness from super- to sub-origins.
+- Loans whose origins are live are checked against reads, writes, moves, drops, and new borrows. Shared loans permit shared reads, but any write/move/drop or mutable borrow conflicts; exclusive loans conflict with every other access. Unique row labels make disjoint field projections (`p.x` vs `p.y`) provably non-overlapping.
+- Moving a whole value while a live loan overlaps one of its subplaces is reported as an `!Move` violation ("immovable while ... is borrowed"). Returning a reference borrowed from a local is rejected as not living long enough.
+- Loans and origins are retained on the body for later optimization/alias metadata; MIR currently performs no optimization passes.
+
+### Inspection
+- `MirProgram::text()`, `json()`, and `dot()` render locals, blocks, statements, loans, origins, and constraints.
+- `velac mir <file> [--json|--dot]` dumps MIR; `Analysis` in `vela-inspect` exposes `mir_text()`, `mir_json()`, `mir_dot()`, and the playground JSON includes a `mir` field. MIR diagnostics flow through `velac check`, the LSP, and the playground.
+
+### Current Limitations
+- No effect inference/annotation checking yet; effect metadata is a later pass.
+- No `VariantState` fact table beyond the refined enum types already produced by `vela-types`.
+- Trait method dispatch is monomorphized for the concrete receiver; no devirtualization/coherence solver.
+- No lambda/function-pointer MIR representation yet; indirect calls are represented but closures are rejected.
+- Layout/size computation and optimization passes are deferred to `vela-codegen` and `vela-opt`.
