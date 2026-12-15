@@ -1046,6 +1046,7 @@ dependencies = [
  "tower-lsp",
  "vela-base",
  "vela-inspect",
+ "vela-lexer",
 ]
 
 [[package]]

@@ -15,6 +15,14 @@ All notable changes to Vela are documented here. The format follows [Keep a Chan
 - `vela-lsp` diagnostics, semantic tokens, hover, definitions, symbols, and completions.
 - Typed hover, inferred-type inlay hints, signature help, field/method completion, references, rename, cross-file definitions for file modules, document formatting, and quick-fix code actions in `vela-lsp`.
 
+### Fixed
+
+- LSP no longer scans the entire parent directory tree on every request; it only
+  loads explicitly referenced module files, preventing formatting/request hangs
+  in large directories.
+- Diagnostics are revision-guarded and cleared on `didClose` to prevent stale
+  editor diagnostics.
+
 ### Changed
 
 - The first native backend is a C11 bootstrap backend; a QBE backend remains planned behind the `Backend` trait.

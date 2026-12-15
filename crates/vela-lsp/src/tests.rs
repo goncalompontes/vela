@@ -6,6 +6,7 @@ use crate::analysis::{
     semantic_tokens,
 };
 use crate::server::server_capabilities;
+use crate::workspace;
 
 fn decode_tokens(tokens: &[SemanticToken]) -> Vec<(u32, u32, u32, u32)> {
     let mut line = 0u32;
@@ -50,6 +51,26 @@ p := Point.{ x: 1, y: 2 }
     let text = format!("{hover:?}");
     assert!(text.contains("**Type:**"), "{text}");
     assert!(text.contains("i32") || text.contains("Point"), "{text}");
+}
+
+#[test]
+fn workspace_scans_only_declared_module_files() {
+    let src = "math :: mod \"math.vl\"\nmain :: fn() => 1\n";
+    assert_eq!(workspace::module_files(src), vec!["math.vl"]);
+    assert!(workspace::module_files("x := \"mod \\\"fake.vl\\\"\"\n").is_empty());
+}
+
+#[test]
+fn diagnostics_from_file_modules_do_not_leak_into_root_document() {
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "bad.vl".to_owned(),
+        "bad :: fn() -> i32 => \"oops\"\n".to_owned(),
+    );
+    let root = "bad :: mod \"bad.vl\"\nmain :: fn() -> i32 => 1\n";
+    let analysis = Analysis::analyze_with_files(root, &files);
+    assert!(!analysis.diagnostics.is_empty());
+    assert!(diagnostics(&analysis).is_empty());
 }
 
 #[test]

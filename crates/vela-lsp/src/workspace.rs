@@ -1,66 +1,88 @@
 //! Workspace document/file loading for cross-file analysis.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::RwLock;
 use tower_lsp::lsp_types::Url;
+use vela_base::{FileId, Interner};
 use vela_inspect::Analysis;
+use vela_lexer::{Lexer, TokenKind};
 
 pub(crate) async fn analyze_document(
     uri: &Url,
     docs: &Arc<RwLock<HashMap<Url, String>>>,
 ) -> Option<Analysis> {
-    let text = docs.read().await.get(uri).cloned()?;
-    let snapshot = docs.read().await.clone();
-    let files = collect_files(uri, &snapshot);
+    let (text, snapshot) = {
+        let guard = docs.read().await;
+        (guard.get(uri).cloned()?, guard.clone())
+    };
+    let files = collect_files(uri, &text, &snapshot);
     Some(Analysis::analyze_with_files(&text, &files))
 }
 
-fn collect_files(uri: &Url, docs: &HashMap<Url, String>) -> HashMap<String, String> {
-    let mut files = HashMap::new();
+fn collect_files(
+    uri: &Url,
+    root_text: &str,
+    docs: &HashMap<Url, String>,
+) -> HashMap<String, String> {
     let Ok(root) = uri.to_file_path() else {
-        return files;
+        return HashMap::new();
     };
     let Some(dir) = root.parent() else {
-        return files;
+        return HashMap::new();
     };
-    collect_dir(dir, dir, &mut files, 0);
+    let mut open = HashMap::new();
     for (doc_uri, text) in docs {
-        let Ok(path) = doc_uri.to_file_path() else {
-            continue;
-        };
-        if let Ok(relative) = path.strip_prefix(dir) {
-            files.insert(relative_key(relative), text.clone());
+        if let Ok(path) = doc_uri.to_file_path()
+            && let Ok(relative) = path.strip_prefix(dir)
+        {
+            open.insert(relative_key(relative), text.clone());
+        }
+    }
+    let mut files = HashMap::new();
+    let mut queue = vec![root_text.to_owned()];
+    let mut seen = HashSet::new();
+    while let Some(source) = queue.pop() {
+        for name in module_files(&source) {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let content = open.get(&name).cloned().or_else(|| {
+                let path: PathBuf = dir.join(&name);
+                std::fs::read_to_string(path).ok()
+            });
+            if let Some(content) = content {
+                queue.push(content.clone());
+                files.insert(name, content);
+            }
         }
     }
     files
 }
 
-fn collect_dir(root: &Path, dir: &Path, files: &mut HashMap<String, String>, depth: usize) {
-    if depth > 8 {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path: PathBuf = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') || name == "target" || name == "node_modules" {
+pub(crate) fn module_files(source: &str) -> Vec<String> {
+    let interner = Interner::new();
+    let tokens = Lexer::new(FileId(0), source, &interner)
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    let mut files = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        let TokenKind::Ident(symbol) = token.kind else {
+            continue;
+        };
+        if interner.resolve(symbol) != "mod" {
             continue;
         }
-        if path.is_dir() {
-            collect_dir(root, &path, files, depth + 1);
-        } else if path.extension().is_some_and(|extension| extension == "vl")
-            && let Ok(relative) = path.strip_prefix(root)
-            && let Ok(source) = std::fs::read_to_string(&path)
-        {
-            files.entry(relative_key(relative)).or_insert(source);
+        let next = tokens[index + 1..]
+            .iter()
+            .find(|token| !matches!(token.kind, TokenKind::Newline));
+        if let Some(TokenKind::String(name)) = next.map(|token| token.kind) {
+            files.push(interner.resolve(name).to_owned());
         }
     }
+    files
 }
 
 fn relative_key(path: &Path) -> String {

@@ -183,8 +183,11 @@ semantic tokens, hover, and navigation stay consistent with the playground:
 
 ### Current LSP limitations
 
-- Cross-file resolution loads `.vl` files from the directory tree containing the
-  open file (and open editor buffers); there is no workspace configuration yet.
+- Cross-file resolution follows `mod "file.vl"` declarations using open editor
+  buffers or files relative to the open document; there is no workspace
+  configuration yet.
+- File-module diagnostics are kept out of the root document's diagnostics until
+  that module is opened directly.
 - References/rename for top-level names match by symbol name across files, which
   can over-approximate same-named declarations in unrelated modules.
 - Formatting is intentionally conservative and does not yet reflow expressions

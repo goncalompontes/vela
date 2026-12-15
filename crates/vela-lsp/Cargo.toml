@@ -9,6 +9,7 @@ repository.workspace = true
 tokio.workspace = true
 tower-lsp.workspace = true
 vela-base = { path = "../vela-base" }
+vela-lexer = { path = "../vela-lexer" }
 vela-inspect = { path = "../vela-inspect" }
 
 [lints]

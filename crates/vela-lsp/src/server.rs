@@ -8,15 +8,15 @@ use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
     CodeActionResponse, CompletionOptions, CompletionParams, CompletionResponse,
-    DidChangeTextDocumentParams, DidOpenTextDocumentParams, DocumentFormattingParams,
-    DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
-    Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
-    InitializedParams, InlayHint, InlayHintKind, InlayHintLabel, InlayHintOptions, InlayHintParams,
-    InlayHintServerCapabilities, Location, MessageType, OneOf, PrepareRenameResponse,
-    ReferenceParams, RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions,
-    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
-    SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DocumentFormattingParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability, InitializeParams,
+    InitializeResult, InitializedParams, InlayHint, InlayHintKind, InlayHintLabel,
+    InlayHintOptions, InlayHintParams, InlayHintServerCapabilities, Location, MessageType, OneOf,
+    PrepareRenameResponse, ReferenceParams, RenameOptions, RenameParams, SemanticTokens,
+    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
+    SignatureHelp, SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
     TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Url, WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
@@ -32,6 +32,7 @@ use crate::workspace;
 struct Backend {
     client: Client,
     docs: Arc<RwLock<HashMap<Url, String>>>,
+    revisions: Arc<RwLock<HashMap<Url, u64>>>,
 }
 
 impl Backend {
@@ -40,15 +41,41 @@ impl Backend {
     }
 
     async fn publish(&self, uri: Url, text: String) {
+        let revision = {
+            let mut revisions = self.revisions.write().await;
+            let entry = revisions.entry(uri.clone()).or_insert(0);
+            *entry += 1;
+            *entry
+        };
         self.docs.write().await.insert(uri.clone(), text.clone());
         let analysis = self
             .analyze(&uri)
             .await
             .unwrap_or_else(|| Analysis::analyze(&text));
-        let diagnostics = diagnostics(&analysis);
+        let current = self.revisions.read().await.get(&uri).copied().unwrap_or(0);
+        if current != revision {
+            return;
+        }
+        let current_diagnostics = diagnostics(&analysis);
         self.client
-            .publish_diagnostics(uri, diagnostics, None)
+            .publish_diagnostics(uri.clone(), current_diagnostics, None)
             .await;
+        let others = self
+            .docs
+            .read()
+            .await
+            .keys()
+            .filter(|other| **other != uri)
+            .cloned()
+            .collect::<Vec<_>>();
+        for other in others {
+            if let Some(analysis) = self.analyze(&other).await {
+                let diagnostics = diagnostics(&analysis);
+                self.client
+                    .publish_diagnostics(other, diagnostics, None)
+                    .await;
+            }
+        }
     }
 }
 
@@ -83,6 +110,13 @@ impl LanguageServer for Backend {
         if let Some(change) = params.content_changes.into_iter().last() {
             self.publish(params.text_document.uri, change.text).await;
         }
+    }
+
+    async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        let uri = params.text_document.uri;
+        self.docs.write().await.remove(&uri);
+        self.revisions.write().await.remove(&uri);
+        self.client.publish_diagnostics(uri, Vec::new(), None).await;
     }
 
     async fn semantic_tokens_full(
@@ -289,6 +323,7 @@ pub async fn run() {
     let (service, socket) = LspService::new(|client| Backend {
         client,
         docs: Arc::new(RwLock::new(HashMap::new())),
+        revisions: Arc::new(RwLock::new(HashMap::new())),
     });
     Server::new(stdin, stdout, socket).serve(service).await;
 }

@@ -29,6 +29,7 @@ pub(crate) fn diagnostics(analysis: &Analysis) -> Vec<Diagnostic> {
     analysis
         .diagnostics
         .iter()
+        .filter(|diag| diag.primary.file == vela_base::FileId(0))
         .map(|diag| Diagnostic {
             range: to_range(&layout, diag.primary),
             severity: Some(match diag.severity {
