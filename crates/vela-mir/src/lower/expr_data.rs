@@ -16,7 +16,7 @@ impl Lowerer<'_> {
         span: Span,
     ) -> Operand {
         let tail_ty = tail.map_or(self.checked.types.unit, |tail| self.expr_ty(tail));
-        let result = if self.is_unit(tail_ty) {
+        let result = if self.is_unit(tail_ty) || self.is_never(tail_ty) {
             None
         } else {
             Some(self.new_temp(tail_ty, span))

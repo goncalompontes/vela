@@ -193,31 +193,6 @@ impl TypeChecker<'_> {
         }
     }
 
-    fn check_args_untyped(&mut self, args: &[ExprId]) {
-        for &arg in args {
-            let _ = self.check_expr(arg, None);
-        }
-    }
-
-    pub(crate) fn check_arg_list(&mut self, args: &[ExprId], params: &[TypeId], span: Span) {
-        if args.len() != params.len() {
-            self.error_at(
-                span,
-                format!("expected {} arguments, found {}", params.len(), args.len()),
-            );
-        }
-        for (index, &arg) in args.iter().enumerate() {
-            let Some(&param) = params.get(index) else {
-                let _ = self.check_expr(arg, None);
-                continue;
-            };
-            let param = self.store.resolve_var(param);
-            let _ = self.check_expr(arg, Some(param));
-            let param = self.store.resolve_var(param);
-            self.widen_mut_arg(arg, param);
-        }
-    }
-
     fn builtin_call(&mut self, name: &str, args: &[ExprId], span: Span) -> CallOutcome {
         let str_ref = self.store.alloc(TypeKind::Ref {
             kind: RefMode::Shared,

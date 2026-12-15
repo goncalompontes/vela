@@ -1,29 +1,39 @@
-//! C type naming and aggregate declarations for the bootstrap backend.
+//! Canonical C type naming and aggregate declarations.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use vela_base::Idx;
 use vela_mir::{MirProgram, TypeId, TypeKind};
-use vela_types::{DataKindInfo, DefDecl};
+use vela_types::{DataKindInfo, DefId, ParamId};
 
 use crate::CodegenError;
 
+pub(super) type Subst = HashMap<ParamId, TypeId>;
+
 pub struct CTypeCtx<'a> {
-    program: &'a MirProgram,
-    names: BTreeMap<TypeId, String>,
-    definitions: Vec<String>,
-    declared: BTreeSet<String>,
-    in_progress: BTreeSet<TypeId>,
+    pub(super) program: &'a MirProgram,
+    pub(super) names_by_key: BTreeMap<String, String>,
+    pub(super) definitions: Vec<String>,
+    pub(super) helpers: Vec<String>,
+    pub(super) helper_names: BTreeMap<String, String>,
+    pub(super) move_names: BTreeMap<String, String>,
+    pub(super) drop_cache: BTreeMap<String, bool>,
+    pub(super) in_progress: BTreeSet<String>,
+    pub(super) next_id: usize,
 }
 
 impl<'a> CTypeCtx<'a> {
     pub fn new(program: &'a MirProgram) -> Self {
         Self {
             program,
-            names: BTreeMap::new(),
+            names_by_key: BTreeMap::new(),
             definitions: Vec::new(),
-            declared: BTreeSet::new(),
+            helpers: Vec::new(),
+            helper_names: BTreeMap::new(),
+            move_names: BTreeMap::new(),
+            drop_cache: BTreeMap::new(),
             in_progress: BTreeSet::new(),
+            next_id: 0,
         }
     }
 
@@ -31,126 +41,161 @@ impl<'a> CTypeCtx<'a> {
         &self.definitions
     }
 
+    pub fn helper_definitions(&self) -> &[String] {
+        &self.helpers
+    }
+
     pub fn ctype(&mut self, ty: TypeId) -> Result<String, CodegenError> {
-        let ty = self.program.types().resolve_var(ty);
-        if let Some(name) = self.names.get(&ty) {
-            return Ok(name.clone());
+        self.ctype_in(ty, &Subst::new())
+    }
+
+    pub(super) fn ctype_in(&mut self, ty: TypeId, subst: &Subst) -> Result<String, CodegenError> {
+        let ty = self.resolve_param(ty, subst);
+        match self.program.types().kind(ty).clone() {
+            TypeKind::Error | TypeKind::Param(_) | TypeKind::Var(_) => Err(unresolved(ty)),
+            TypeKind::Never | TypeKind::Unit => Ok("uint8_t".to_owned()),
+            TypeKind::Bool => Ok("bool".to_owned()),
+            TypeKind::Char => Ok("uint32_t".to_owned()),
+            TypeKind::Int(int) => Ok(int_name(int).to_owned()),
+            TypeKind::Float(float) => Ok(float_name(float).to_owned()),
+            TypeKind::String => Ok("vela_string".to_owned()),
+            TypeKind::Str => Ok("vela_str".to_owned()),
+            TypeKind::Fn { params, ret } => self.fn_type(&params, ret, subst),
+            TypeKind::Ref { inner, .. } => self.ref_type(inner, subst),
+            TypeKind::Tuple(_)
+            | TypeKind::Array(_)
+            | TypeKind::Record(_)
+            | TypeKind::Variant(_)
+            | TypeKind::Named { .. }
+            | TypeKind::Enum { .. } => self.aggregate_type(ty, subst),
         }
+    }
+
+    fn aggregate_type(&mut self, ty: TypeId, subst: &Subst) -> Result<String, CodegenError> {
+        let key = self.type_key(ty, subst)?;
         let kind = self.program.types().kind(ty).clone();
-        let name = match kind.clone() {
-            TypeKind::Error | TypeKind::Param(_) | TypeKind::Var(_) => {
-                return Err(CodegenError::new(format!(
-                    "cannot generate C for unresolved type {}",
-                    self.program.types().display(ty)
-                )));
-            }
-            TypeKind::Never | TypeKind::Unit => "uint8_t".to_owned(),
-            TypeKind::Bool => "bool".to_owned(),
-            TypeKind::Char => "uint32_t".to_owned(),
-            TypeKind::Int(int) => int_name(int).to_owned(),
-            TypeKind::Float(float) => float_name(float).to_owned(),
-            TypeKind::String => "vela_string".to_owned(),
-            TypeKind::Str => "vela_str".to_owned(),
-            TypeKind::Fn { .. } => {
-                return Err(CodegenError::new(
-                    "function values are not supported by the C backend yet",
-                ));
-            }
-            TypeKind::Ref { inner, .. } => {
-                let inner_ty = self.program.types().resolve_var(inner);
-                match self.program.types().kind(inner_ty).clone() {
-                    TypeKind::Str | TypeKind::Array(_) => self.ctype(inner_ty)?,
-                    _ => format!("{}*", self.ctype(inner_ty)?),
-                }
-            }
-            _ => self.aggregate_type(ty, kind)?,
-        };
-        self.names.insert(ty, name.clone());
-        Ok(name)
-    }
-
-    fn aggregate_type(&mut self, ty: TypeId, kind: TypeKind) -> Result<String, CodegenError> {
-        match kind {
-            TypeKind::Tuple(elems) => {
-                let name = format!("vela_tuple_{}", ty.0);
-                self.declare(&ty, &name, |ctx| {
-                    let fields = elems
-                        .iter()
-                        .enumerate()
-                        .map(|(index, &elem)| Ok(format!("    {} _{};", ctx.ctype(elem)?, index)))
-                        .collect::<Result<Vec<_>, CodegenError>>()?
-                        .join("\n");
-                    Ok(format!("typedef struct {{\n{fields}\n}} {name};"))
-                })?;
-                Ok(name)
-            }
-            TypeKind::Array(elem) => {
-                let elem_ty = self.program.types().resolve_var(elem);
-                let elem_c = self.ctype(elem_ty)?;
-                let name = format!("vela_slice_{}", sanitize_name(&elem_c));
-                self.declare(&ty, &name, |_ctx| {
-                    Ok(format!(
-                        "typedef struct {{\n    {elem_c}* ptr;\n    size_t len;\n}} {name};"
-                    ))
-                })?;
-                Ok(name)
-            }
-            TypeKind::Record(row) => {
-                let name = format!("vela_record_{}", ty.0);
-                let row =
-                    self.program.types().normalize_row(&row).map_err(|error| {
-                        CodegenError::new(format!("invalid record row: {error}"))
-                    })?;
-                self.declare(&ty, &name, |ctx| {
-                    let fields = row
-                        .fields
-                        .iter()
-                        .map(|(label, &field)| {
-                            Ok(format!("    {} f_{};", ctx.ctype(field)?, label.index()))
-                        })
-                        .collect::<Result<Vec<_>, CodegenError>>()?
-                        .join("\n");
-                    Ok(format!("typedef struct {{\n{fields}\n}} {name};"))
-                })?;
-                Ok(name)
-            }
+        let prefix = aggregate_prefix(&kind);
+        self.ensure_type(&key, prefix, |ctx, name| match kind {
+            TypeKind::Tuple(elems) => ctx.build_tuple(&elems, subst, name),
+            TypeKind::Array(elem) => ctx.build_slice(elem, subst, name),
+            TypeKind::Record(row) => ctx.build_record(&row, subst, name),
+            TypeKind::Variant(row) => ctx.build_variant(&row, subst, name),
             TypeKind::Named { def, args } | TypeKind::Enum { def, args, .. } => {
-                self.nominal(&ty, def, &args)
+                ctx.build_nominal(def, &args, subst, name)
             }
-            TypeKind::Variant(_) => Err(CodegenError::new(
-                "structural variant codegen is not supported yet",
-            )),
             _ => Err(CodegenError::new("type is not a C aggregate")),
-        }
+        })
     }
 
-    fn declare(
+    fn ensure_type(
         &mut self,
-        ty: &TypeId,
-        name: &str,
-        build: impl FnOnce(&mut Self) -> Result<String, CodegenError>,
-    ) -> Result<(), CodegenError> {
-        if self.declared.contains(name) {
-            return Ok(());
-        }
-        if self.in_progress.contains(ty) {
+        key: &str,
+        prefix: &str,
+        build: impl FnOnce(&mut Self, &str) -> Result<String, CodegenError>,
+    ) -> Result<String, CodegenError> {
+        if self.in_progress.contains(key) {
             return Err(CodegenError::new(
                 "recursive by-value C layout is not supported yet",
             ));
         }
-        self.in_progress.insert(*ty);
-        let definition = build(self)?;
-        self.in_progress.remove(ty);
-        self.declared.insert(name.to_owned());
+        if let Some(name) = self.names_by_key.get(key) {
+            return Ok(name.clone());
+        }
+        let name = format!("vela_{prefix}_{}", self.next_id);
+        self.next_id += 1;
+        self.names_by_key.insert(key.to_owned(), name.clone());
+        self.in_progress.insert(key.to_owned());
+        let definition = build(self, &name)?;
+        self.in_progress.remove(key);
         self.definitions.push(definition);
-        Ok(())
+        Ok(name)
     }
 
-    fn nominal(
+    fn build_tuple(
         &mut self,
-        ty: &TypeId,
-        def: vela_types::DefId,
+        elems: &[TypeId],
+        subst: &Subst,
+        name: &str,
+    ) -> Result<String, CodegenError> {
+        let fields = elems
+            .iter()
+            .enumerate()
+            .map(|(index, &elem)| Ok(format!("    {} _{};", self.ctype_in(elem, subst)?, index)))
+            .collect::<Result<Vec<_>, CodegenError>>()?
+            .join("\n");
+        Ok(format!("typedef struct {name} {{\n{fields}\n}} {name};"))
+    }
+
+    fn build_slice(
+        &mut self,
+        elem: TypeId,
+        subst: &Subst,
+        name: &str,
+    ) -> Result<String, CodegenError> {
+        let elem_c = self.ctype_in(elem, subst)?;
+        Ok(format!(
+            "typedef struct {name} {{\n    {elem_c}* ptr;\n    size_t len;\n}} {name};"
+        ))
+    }
+
+    fn build_record(
+        &mut self,
+        row: &vela_types::Row,
+        subst: &Subst,
+        name: &str,
+    ) -> Result<String, CodegenError> {
+        let row = self
+            .program
+            .types()
+            .normalize_row(row)
+            .map_err(|error| CodegenError::new(format!("invalid record row: {error}")))?;
+        let fields = row
+            .fields
+            .iter()
+            .map(|(label, &field)| {
+                Ok(format!(
+                    "    {} f_{};",
+                    self.ctype_in(field, subst)?,
+                    label.index()
+                ))
+            })
+            .collect::<Result<Vec<_>, CodegenError>>()?
+            .join("\n");
+        Ok(format!("typedef struct {name} {{\n{fields}\n}} {name};"))
+    }
+
+    fn build_variant(
+        &mut self,
+        row: &vela_types::Row,
+        subst: &Subst,
+        name: &str,
+    ) -> Result<String, CodegenError> {
+        let row = self
+            .program
+            .types()
+            .normalize_row(row)
+            .map_err(|error| CodegenError::new(format!("invalid variant row: {error}")))?;
+        let mut members = Vec::new();
+        for (index, (tag, &payload)) in row.fields.iter().enumerate() {
+            let payload = self.resolve_param(payload, subst);
+            if matches!(self.program.types().kind(payload), TypeKind::Unit) {
+                continue;
+            }
+            let payload_c = self.ctype_in(payload, subst)?;
+            let tag_name = self.program.checked.program.interner.resolve(*tag);
+            members.push(format!(
+                "        struct {{\n            {payload_c} _0;\n        }} v{index}; /* {tag_name} */"
+            ));
+        }
+        Ok(variant_struct(name, &members))
+    }
+
+    fn build_nominal(
+        &mut self,
+        def: DefId,
         args: &[TypeId],
+        subst: &Subst,
+        name: &str,
     ) -> Result<String, CodegenError> {
         let info = self
             .program
@@ -159,104 +204,151 @@ impl<'a> CTypeCtx<'a> {
             .get(&def)
             .cloned()
             .ok_or_else(|| CodegenError::new("missing data layout information"))?;
-        if !info.generics.is_empty() {
-            return Err(CodegenError::new(
-                "generic data codegen is not supported by the C backend yet",
-            ));
+        let mut data_subst = subst.clone();
+        for (param, &arg) in info.generics.iter().zip(args.iter()) {
+            if param.used_type {
+                data_subst.insert(param.id, arg);
+            }
         }
-        let _ = args;
-        let name = format!("vela_data_{}", def.0);
         match &info.kind {
             DataKindInfo::Record(fields) => {
                 let fields = fields
                     .iter()
                     .map(|&(label, field)| {
-                        Ok(format!("    {} f_{};", self.ctype(field)?, label.index()))
+                        Ok(format!(
+                            "    {} f_{};",
+                            self.ctype_in(field, &data_subst)?,
+                            label.index()
+                        ))
                     })
                     .collect::<Result<Vec<_>, CodegenError>>()?
                     .join("\n");
-                self.declare(ty, &name, |_ctx| {
-                    Ok(format!("typedef struct {{\n{fields}\n}} {name};"))
-                })?;
+                Ok(format!("typedef struct {name} {{\n{fields}\n}} {name};"))
             }
             DataKindInfo::Tuple(fields) => {
                 let fields = fields
                     .iter()
                     .enumerate()
-                    .map(|(index, &field)| Ok(format!("    {} _{};", self.ctype(field)?, index)))
+                    .map(|(index, &field)| {
+                        Ok(format!(
+                            "    {} _{};",
+                            self.ctype_in(field, &data_subst)?,
+                            index
+                        ))
+                    })
                     .collect::<Result<Vec<_>, CodegenError>>()?
                     .join("\n");
-                self.declare(ty, &name, |_ctx| {
-                    Ok(format!("typedef struct {{\n{fields}\n}} {name};"))
-                })?;
+                Ok(format!("typedef struct {name} {{\n{fields}\n}} {name};"))
             }
-            DataKindInfo::Variant(_) => {
-                let definition = self.enum_definition(def, &name)?;
-                self.declare(ty, &name, |_ctx| Ok(definition))?;
+            DataKindInfo::Variant(variants) => {
+                let mut members = Vec::new();
+                for (index, (tag, payload)) in variants.iter().enumerate() {
+                    if payload.is_empty() {
+                        continue;
+                    }
+                    let fields = payload
+                        .iter()
+                        .enumerate()
+                        .map(|(field_index, &field)| {
+                            Ok(format!(
+                                "            {} _{};",
+                                self.ctype_in(field, &data_subst)?,
+                                field_index
+                            ))
+                        })
+                        .collect::<Result<Vec<_>, CodegenError>>()?
+                        .join("\n");
+                    let tag_name = self.program.checked.program.interner.resolve(*tag);
+                    members.push(format!(
+                        "        struct {{\n{fields}\n        }} v{index}; /* {tag_name} */"
+                    ));
+                }
+                Ok(variant_struct(name, &members))
             }
         }
+    }
+
+    fn fn_type(
+        &mut self,
+        params: &[TypeId],
+        ret: TypeId,
+        subst: &Subst,
+    ) -> Result<String, CodegenError> {
+        let key = self.fn_key(params, ret, subst)?;
+        if let Some(name) = self.names_by_key.get(&key) {
+            return Ok(name.clone());
+        }
+        let name = format!("vela_fn_{}", self.next_id);
+        self.next_id += 1;
+        let ret_c = self.ctype_in(ret, subst)?;
+        let params_c = params
+            .iter()
+            .map(|&param| self.ctype_in(param, subst))
+            .collect::<Result<Vec<_>, CodegenError>>()?
+            .join(", ");
+        let params_c = if params_c.is_empty() {
+            "void".to_owned()
+        } else {
+            params_c
+        };
+        self.definitions
+            .push(format!("typedef {ret_c} (*{name})({params_c});"));
+        self.names_by_key.insert(key, name.clone());
         Ok(name)
     }
 
-    fn enum_definition(
-        &mut self,
-        def: vela_types::DefId,
-        name: &str,
-    ) -> Result<String, CodegenError> {
-        let variants = enum_variants(self.program, def);
-        let mut members = Vec::new();
-        for (index, (tag, payload)) in variants.iter().enumerate() {
-            if payload.is_empty() {
-                continue;
+    fn ref_type(&mut self, inner: TypeId, subst: &Subst) -> Result<String, CodegenError> {
+        let inner = self.resolve_param(inner, subst);
+        match self.program.types().kind(inner).clone() {
+            TypeKind::Str | TypeKind::Array(_) => self.ctype_in(inner, subst),
+            TypeKind::String => Ok("vela_string*".to_owned()),
+            TypeKind::Named { .. }
+            | TypeKind::Enum { .. }
+            | TypeKind::Record(_)
+            | TypeKind::Tuple(_)
+            | TypeKind::Variant(_) => {
+                let key = self.type_key(inner, subst)?;
+                if let Some(name) = self.names_by_key.get(&key) {
+                    return Ok(format!("struct {name}*"));
+                }
+                let name = self.aggregate_type(inner, subst)?;
+                Ok(format!("struct {name}*"))
             }
-            let fields = payload
-                .iter()
-                .enumerate()
-                .map(|(field_index, &field)| {
-                    Ok(format!("        {} _{};", self.ctype(field)?, field_index))
-                })
-                .collect::<Result<Vec<_>, CodegenError>>()?
-                .join("\n");
-            let tag_name = self.program.checked.program.interner.resolve(*tag);
-            members.push(format!(
-                "        struct {{\n{fields}\n        }} v{index}; /* {tag_name} */"
-            ));
+            TypeKind::Error | TypeKind::Param(_) | TypeKind::Var(_) => Err(unresolved(inner)),
+            _ => {
+                let inner_c = self.ctype_in(inner, subst)?;
+                Ok(format!("{inner_c}*"))
+            }
         }
-        let members = if members.is_empty() {
-            "        char _unit;".to_owned()
-        } else {
-            members.join("\n")
-        };
-        Ok(format!(
-            "typedef struct {{\n    int32_t tag;\n    union {{\n{members}\n    }} payload;\n}} {name};"
-        ))
     }
 }
 
-fn enum_variants(
-    program: &MirProgram,
-    def: vela_types::DefId,
-) -> Vec<(vela_base::Symbol, Vec<TypeId>)> {
-    let DefDecl::Data(decl) = program.checked.program.def(def).decl.clone() else {
-        return Vec::new();
-    };
-    let vela_ast::DataKind::Variant(variants) = decl.kind else {
-        return Vec::new();
-    };
-    let Some(info) = program.checked.data_infos.get(&def) else {
-        return Vec::new();
-    };
-    let DataKindInfo::Variant(fields) = &info.kind else {
-        return Vec::new();
-    };
-    variants
-        .iter()
-        .zip(fields.iter())
-        .map(|(variant, (_, payload))| (variant.name, payload.clone()))
-        .collect()
+fn aggregate_prefix(kind: &TypeKind) -> &'static str {
+    match kind {
+        TypeKind::Tuple(_) => "tuple",
+        TypeKind::Array(_) => "slice",
+        TypeKind::Record(_) => "record",
+        TypeKind::Variant(_) => "variant",
+        _ => "data",
+    }
 }
 
-fn int_name(ty: vela_types::IntTy) -> &'static str {
+fn variant_struct(name: &str, members: &[String]) -> String {
+    let members = if members.is_empty() {
+        "        char _unit;".to_owned()
+    } else {
+        members.join("\n")
+    };
+    format!(
+        "typedef struct {name} {{\n    int32_t tag;\n    union {{\n{members}\n    }} payload;\n}} {name};"
+    )
+}
+
+pub(super) fn unresolved(ty: TypeId) -> CodegenError {
+    CodegenError::new(format!("cannot generate C for type {ty:?}"))
+}
+
+pub(super) fn int_name(ty: vela_types::IntTy) -> &'static str {
     match ty {
         vela_types::IntTy::I8 => "int8_t",
         vela_types::IntTy::I16 => "int16_t",
@@ -271,21 +363,9 @@ fn int_name(ty: vela_types::IntTy) -> &'static str {
     }
 }
 
-fn float_name(ty: vela_types::FloatTy) -> &'static str {
+pub(super) fn float_name(ty: vela_types::FloatTy) -> &'static str {
     match ty {
         vela_types::FloatTy::F32 => "float",
         vela_types::FloatTy::F64 => "double",
     }
-}
-
-fn sanitize_name(name: &str) -> String {
-    name.chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }

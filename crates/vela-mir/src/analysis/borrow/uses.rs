@@ -17,6 +17,7 @@ pub(super) fn collect_uses(
     call_origins: &BTreeMap<(usize, usize), OriginId>,
 ) -> Uses {
     let mut statements = vec![Vec::new(); body.blocks.len()];
+    let mut defs = vec![Vec::new(); body.blocks.len()];
     let mut terminators = vec![Origins::new(); body.blocks.len()];
     let mut constraints = Vec::new();
     for index in 0..body.blocks.len() {
@@ -25,6 +26,10 @@ pub(super) fn collect_uses(
         };
         for (stmt_index, statement) in body.blocks[index].statements.iter().enumerate() {
             statements[index].push(statement_uses(body, checked, statement, &map));
+            defs[index].push(statement_defs(
+                statement,
+                call_origins.get(&(index, stmt_index)),
+            ));
             if let StatementKind::Assign {
                 place,
                 rvalue: Rvalue::Call { args, .. },
@@ -53,8 +58,23 @@ pub(super) fn collect_uses(
     }
     Uses {
         statements,
+        defs,
         terminators,
         constraints,
+    }
+}
+
+pub(super) fn statement_defs(statement: &Statement, call_origin: Option<&OriginId>) -> Origins {
+    match &statement.kind {
+        StatementKind::Assign {
+            rvalue: Rvalue::Ref { origin, .. },
+            ..
+        } => Origins::from([*origin]),
+        StatementKind::Assign {
+            rvalue: Rvalue::Call { .. },
+            ..
+        } => call_origin.copied().into_iter().collect(),
+        _ => Origins::new(),
     }
 }
 
@@ -160,8 +180,11 @@ pub(super) fn liveness(body: &MirBody, uses: &Uses) -> Vec<Origins> {
         for index in (0..body.blocks.len()).rev() {
             let mut live = block_live_out(body, index, &live_in);
             live.extend(uses.terminators[index].iter().copied());
-            for stmt_uses in uses.statements[index].iter().rev() {
-                live.extend(stmt_uses.iter().copied());
+            for stmt_index in (0..uses.statements[index].len()).rev() {
+                for origin in &uses.defs[index][stmt_index] {
+                    live.remove(origin);
+                }
+                live.extend(uses.statements[index][stmt_index].iter().copied());
             }
             if live != live_in[index] {
                 live_in[index] = live;

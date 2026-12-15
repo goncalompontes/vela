@@ -206,7 +206,14 @@ fn load(file: &str) -> Result<(Analysis, String), String> {
     } else {
         file.to_owned()
     };
-    Ok((Analysis::analyze(&source), label))
+    let files = if file == "-" {
+        std::collections::HashMap::new()
+    } else {
+        let path = std::path::Path::new(file);
+        let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        vela_inspect::load_module_files(&source, dir, &std::collections::HashMap::new())
+    };
+    Ok((Analysis::analyze_with_files(&source, &files), label))
 }
 
 fn read_source(file: &str) -> Result<String, String> {
@@ -225,14 +232,22 @@ fn fail(message: &str) -> i32 {
     2
 }
 
-fn print_diagnostics(analysis: &Analysis, label: &str) {
-    let layout = SourceLayout::new(&analysis.source);
+fn print_diagnostics(analysis: &Analysis, root_label: &str) {
     for diagnostic in &analysis.diagnostics {
         let severity = match diagnostic.severity {
             vela_base::Severity::Error => "error",
             vela_base::Severity::Warning => "warning",
             vela_base::Severity::Note => "note",
         };
+        let module = analysis
+            .unit_paths
+            .get(diagnostic.primary.file.0 as usize)
+            .and_then(Option::as_deref);
+        let label = module.unwrap_or(root_label);
+        let source = module
+            .and_then(|path| analysis.files.get(path))
+            .map_or(analysis.source.as_str(), String::as_str);
+        let layout = SourceLayout::new(source);
         let (line, column) = layout.line_col(diagnostic.primary.start);
         eprintln!("{severity}[{label}:{line}:{column}] {}", diagnostic.message);
         let source_line = layout.line_text(line);

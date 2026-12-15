@@ -28,18 +28,18 @@ impl Lowerer<'_> {
                 operand,
                 ..
             } => {
-                let base = self.place_from_expr(operand)?;
+                let base = self.place_base(operand)?;
                 let ty = self.expr_ty(id);
                 Some(base.with_projection(Projection::Deref { ty }))
             }
             ExprKind::Field { target, field, .. } => {
-                let base = self.place_from_expr(target)?;
+                let base = self.place_base(target)?;
                 let base = self.auto_deref_place(base);
                 let ty = self.field_type(self.place_type(&base), field)?;
                 Some(base.with_projection(Projection::Field { name: field, ty }))
             }
             ExprKind::Index { target, index, .. } => {
-                let base = self.place_from_expr(target)?;
+                let base = self.place_base(target)?;
                 let base = self.auto_deref_place(base);
                 let elem = self.index_type(self.place_type(&base))?;
                 let index = self.lower_index_operand(index);
@@ -47,6 +47,21 @@ impl Lowerer<'_> {
             }
             _ => None,
         }
+    }
+
+    fn place_base(&mut self, target: ExprId) -> Option<Place> {
+        if let Some(place) = self.place_from_expr(target) {
+            return Some(place);
+        }
+        let span = self.checked.program.units[self.unit]
+            .unit
+            .expr(target)
+            .span();
+        let ty = self.expr_ty(target);
+        let value = self.lower_expr(target);
+        let temp = self.new_temp(ty, span);
+        self.emit_assign(Place::local(temp), crate::Rvalue::Use(value), span);
+        Some(Place::local(temp))
     }
 
     pub fn auto_deref_place(&mut self, mut place: Place) -> Place {

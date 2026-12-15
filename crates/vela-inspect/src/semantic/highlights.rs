@@ -217,6 +217,8 @@ fn is_operator_kind(kind: TokenKind) -> bool {
             | TokenKind::StarEq
             | TokenKind::Slash
             | TokenKind::SlashEq
+            | TokenKind::Percent
+            | TokenKind::PercentEq
             | TokenKind::Pipe
             | TokenKind::PipeGt
             | TokenKind::AndAnd

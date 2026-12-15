@@ -95,6 +95,9 @@ fn simulate_statement(statement: &Statement, state: &mut StateMap) {
 
 pub(super) fn mark_moved(state: &mut StateMap, place: &Place) {
     let path = place::path(place);
+    if untracked_projection(&path) {
+        return;
+    }
     let keys = state.keys().cloned().collect::<Vec<_>>();
     for key in keys {
         if place::prefix(&path, &key) {
@@ -104,8 +107,18 @@ pub(super) fn mark_moved(state: &mut StateMap, place: &Place) {
     state.insert(path, InitState::Moved);
 }
 
+fn untracked_projection(path: &PlacePath) -> bool {
+    path.1.iter().any(|key| {
+        matches!(key, ProjectionKey::Index)
+            || (matches!(key, ProjectionKey::Deref) && path.1.len() > 1)
+    })
+}
+
 pub(super) fn mark_init(state: &mut StateMap, place: &Place) {
     let path = place::path(place);
+    if untracked_projection(&path) {
+        return;
+    }
     let keys = state.keys().cloned().collect::<Vec<_>>();
     for key in keys {
         if place::prefix(&path, &key) {

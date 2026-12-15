@@ -7,7 +7,9 @@ use vela_types::{BuiltinFn, CallInfo, CallTarget, Subst};
 
 use super::body::Lowerer;
 use super::subst::ResolvedSubst;
-use crate::{Aggregate, Callee, CalleeRef, MonoKey, Operand, Place, Rvalue, Terminator};
+use crate::{
+    Aggregate, Callee, CalleeRef, MonoKey, Operand, Place, Projection, Rvalue, Terminator,
+};
 
 struct MethodCall<'a> {
     id: ExprId,
@@ -183,6 +185,8 @@ impl Lowerer<'_> {
         builtin: BuiltinFn,
     ) -> Operand {
         if builtin == BuiltinFn::Panic {
+            let temp = self.new_temp(self.checked.types.unit, span);
+            self.emit_assign(Place::local(temp), Rvalue::Call { callee, args }, span);
             self.set_terminator(Terminator::Unreachable);
             let next = self.new_block();
             self.start_block(next);
@@ -209,10 +213,10 @@ impl Lowerer<'_> {
         let param = self.resolve_ty(param);
         let resolved = self.checked.types.resolve_var(param);
         let ref_kind = match self.checked.types.kind(resolved).clone() {
-            TypeKind::Ref { kind, .. } => Some(kind),
+            TypeKind::Ref { kind, inner } => Some((kind, inner)),
             _ => None,
         };
-        let Some(kind) = ref_kind else {
+        let Some((kind, inner)) = ref_kind else {
             return self.lower_expr(arg);
         };
         let arg_kind = self.checked.program.units[self.unit]
@@ -225,14 +229,38 @@ impl Lowerer<'_> {
         }
         let arg_ty = self.expr_ty(arg);
         let arg_ty_resolved = self.checked.types.resolve_var(arg_ty);
-        if matches!(
-            self.checked.types.kind(arg_ty_resolved),
-            TypeKind::Ref { .. }
-        ) {
+        if let TypeKind::Ref { kind: arg_kind, .. } =
+            self.checked.types.kind(arg_ty_resolved).clone()
+        {
+            let reborrow = !matches!(arg_kind, RefMode::Shared) || !matches!(kind, RefMode::Shared);
+            if reborrow && let Some(place) = self.place_from_expr(arg) {
+                let pointee_ty = self.resolve_ty(inner);
+                let deref = place.with_projection(Projection::Deref { ty: pointee_ty });
+                let mutable = !matches!(kind, RefMode::Shared);
+                let (loan, origin) = self.new_loan(mutable, deref.clone(), span);
+                let temp = self.new_temp(param, span);
+                self.emit_assign(
+                    Place::local(temp),
+                    Rvalue::Ref {
+                        mutable,
+                        place: deref,
+                        loan,
+                        origin,
+                    },
+                    span,
+                );
+                return self.operand_for_local(temp, param);
+            }
             return self.lower_expr(arg);
         }
-        let Some(place) = self.place_from_expr(arg) else {
-            return self.lower_expr(arg);
+        let place = if let Some(place) = self.place_from_expr(arg) {
+            place
+        } else {
+            let value = self.lower_expr(arg);
+            let temp_ty = self.resolve_ty(inner);
+            let temp = self.new_temp(temp_ty, span);
+            self.emit_assign(Place::local(temp), Rvalue::Use(value), span);
+            Place::local(temp)
         };
         let mutable = !matches!(kind, RefMode::Shared);
         let (loan, origin) = self.new_loan(mutable, place.clone(), span);

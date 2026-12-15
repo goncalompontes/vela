@@ -68,7 +68,16 @@ impl CEmitter<'_> {
         operand: &Operand,
     ) -> Result<String, CodegenError> {
         match operand {
-            Operand::Copy(place) | Operand::Move(place) => self.c_place(body, place),
+            Operand::Copy(place) => self.c_place(body, place),
+            Operand::Move(place) => {
+                let place_text = self.c_place(body, place)?;
+                let ty = place_type(self.program, body, place);
+                if let Some(helper) = self.types.move_helper(ty)? {
+                    Ok(format!("{helper}(&({place_text}))"))
+                } else {
+                    Ok(place_text)
+                }
+            }
             Operand::Constant(constant) => self.c_constant(constant),
         }
     }
@@ -248,6 +257,7 @@ fn binary_op(op: BinOp) -> Result<&'static str, CodegenError> {
         BinOp::Sub => "-",
         BinOp::Mul => "*",
         BinOp::Div => "/",
+        BinOp::Rem => "%",
         BinOp::Eq => "==",
         BinOp::Ne => "!=",
         BinOp::Lt => "<",

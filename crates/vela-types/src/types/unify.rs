@@ -158,11 +158,23 @@ impl TypeStore {
         {
             return Ok(expected);
         }
-        if let TypeKind::Var(index) = self.kind(expected).clone() {
+        let actual_var = match self.kind(actual).clone() {
+            TypeKind::Var(index) => Some(index),
+            _ => None,
+        };
+        let expected_var = match self.kind(expected).clone() {
+            TypeKind::Var(index) => Some(index),
+            _ => None,
+        };
+        if let (Some(actual_index), Some(_)) = (actual_var, expected_var) {
+            self.bind_type_var(actual_index, expected)?;
+            return Ok(expected);
+        }
+        if let Some(index) = expected_var {
             self.bind_type_var(index, actual)?;
             return Ok(actual);
         }
-        if let TypeKind::Var(index) = self.kind(actual).clone() {
+        if let Some(index) = actual_var {
             self.bind_type_var(index, expected)?;
             return Ok(expected);
         }

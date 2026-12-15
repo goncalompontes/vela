@@ -42,10 +42,11 @@ fn collect_files(
         }
     }
     let mut files = HashMap::new();
-    let mut queue = vec![root_text.to_owned()];
+    let mut queue = vec![(None, root_text.to_owned())];
     let mut seen = HashSet::new();
-    while let Some(source) = queue.pop() {
-        for name in module_files(&source) {
+    while let Some((current, source)) = queue.pop() {
+        for literal in module_files(&source) {
+            let name = vela_inspect::resolve_module_path(current.as_deref(), &literal);
             if !seen.insert(name.clone()) {
                 continue;
             }
@@ -54,7 +55,7 @@ fn collect_files(
                 std::fs::read_to_string(path).ok()
             });
             if let Some(content) = content {
-                queue.push(content.clone());
+                queue.push((Some(name.clone()), content.clone()));
                 files.insert(name, content);
             }
         }

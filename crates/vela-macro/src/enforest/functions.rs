@@ -259,12 +259,19 @@ impl<'a> Enforester<'a> {
     }
 
     fn looks_like_typed_binding(&self, items: &[ShrubId]) -> bool {
-        matches!(self.atom_kind(items[0]), Some(TokenKind::Ident(_)))
-            && matches!(
-                items.get(1).and_then(|&id| self.atom_kind(id)),
-                Some(TokenKind::Colon)
-            )
-            && self.has_top_level_token(items, TokenKind::Eq)
+        let offset = usize::from(
+            items
+                .first()
+                .and_then(|&id| self.ident_symbol(id))
+                .is_some_and(|sym| self.interner.resolve(sym) == "mut"),
+        );
+        matches!(
+            items.get(offset).and_then(|&id| self.atom_kind(id)),
+            Some(TokenKind::Ident(_))
+        ) && matches!(
+            items.get(offset + 1).and_then(|&id| self.atom_kind(id)),
+            Some(TokenKind::Colon)
+        ) && self.has_top_level_token(items, TokenKind::Eq)
     }
 
     fn parse_colon_eq_bind(&mut self, items: &[ShrubId], span: Span) -> Stmt<ExprId> {

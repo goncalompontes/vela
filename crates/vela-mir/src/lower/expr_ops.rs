@@ -76,6 +76,7 @@ impl Lowerer<'_> {
             AssignOp::SubAssign => BinOp::Sub,
             AssignOp::MulAssign => BinOp::Mul,
             AssignOp::DivAssign => BinOp::Div,
+            AssignOp::RemAssign => BinOp::Rem,
             AssignOp::Assign => unreachable!(),
         };
         let result = self.temp_rvalue(

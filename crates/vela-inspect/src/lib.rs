@@ -4,6 +4,7 @@
 mod dot;
 mod json;
 mod layout;
+mod modules;
 mod pipeline;
 mod render;
 mod samples;
@@ -15,6 +16,7 @@ mod tokens;
 mod tests;
 
 pub use layout::SourceLayout;
+pub use modules::{load_module_files, module_files, resolve_module_path};
 pub use pipeline::Analysis;
 pub use samples::{SAMPLES, Sample};
 pub use semantic::{

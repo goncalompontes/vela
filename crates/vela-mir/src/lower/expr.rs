@@ -93,6 +93,11 @@ impl Lowerer<'_> {
 
     pub fn lower_to_place(&mut self, id: ExprId, place: Place) {
         let span = self.checked.program.units[self.unit].unit.expr(id).span();
+        let ty = self.expr_ty(id);
+        if self.is_never(ty) {
+            let _ = self.lower_expr(id);
+            return;
+        }
         let value = self.lower_expr(id);
         self.emit_assign(place, Rvalue::Use(value), span);
     }

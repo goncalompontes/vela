@@ -195,6 +195,7 @@ impl<'a> ExprScanner<'a> {
                     | TokenKind::MinusEq
                     | TokenKind::StarEq
                     | TokenKind::SlashEq
+                    | TokenKind::PercentEq
             ),
         }
     }

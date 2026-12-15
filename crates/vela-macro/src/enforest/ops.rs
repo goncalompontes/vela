@@ -17,6 +17,7 @@ impl TokenKindExt for TokenKind {
             Self::MinusEq => Some((AssignOp::SubAssign, 1)),
             Self::StarEq => Some((AssignOp::MulAssign, 1)),
             Self::SlashEq => Some((AssignOp::DivAssign, 1)),
+            Self::PercentEq => Some((AssignOp::RemAssign, 1)),
             _ => None,
         }
     }
@@ -36,6 +37,7 @@ impl TokenKindExt for TokenKind {
             Self::Minus => Some((BinOp::Sub, 6)),
             Self::Star => Some((BinOp::Mul, 7)),
             Self::Slash => Some((BinOp::Div, 7)),
+            Self::Percent => Some((BinOp::Rem, 7)),
             _ => None,
         }
     }

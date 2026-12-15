@@ -20,6 +20,7 @@ pub struct Analysis {
     pub shrub: ShrubberyTree,
     pub enforest: EnforestOutput,
     pub diagnostics: Vec<Diag>,
+    pub unit_paths: Vec<Option<String>>,
     pub mir: Option<vela_mir::MirProgram>,
 }
 
@@ -42,10 +43,10 @@ impl Analysis {
         let shrub = tree.clone();
         let enforest = vela_macro::enforest(tree, &interner, &mut diags);
         let parse_failed = diags.has_errors();
-        let (typed, type_diags) = if parse_failed {
-            (None, Vec::new())
+        let (typed, type_diags, unit_paths) = if parse_failed {
+            (None, Vec::new(), vec![None])
         } else {
-            vela_types::check_types(source, files)
+            vela_types::check_types_with_paths(source, files)
         };
         let type_failed = type_diags
             .iter()
@@ -73,6 +74,7 @@ impl Analysis {
             shrub,
             enforest,
             diagnostics: diags.into_vec(),
+            unit_paths,
             mir,
         }
     }

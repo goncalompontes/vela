@@ -7,6 +7,10 @@ use vela_base::scheme::FunctorRef;
 use vela_base::{Arena, Diag, DiagSink, FileId, Span, define_idx};
 use vela_lexer::{Token, TokenKind};
 
+mod token_label;
+
+use token_label::token_label;
+
 define_idx!(ShrubId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,58 +160,6 @@ fn format_parse_error(err: &chumsky::error::Simple<Token>) -> String {
     }
 }
 
-fn token_label(kind: TokenKind) -> &'static str {
-    match kind {
-        TokenKind::LParen => "(",
-        TokenKind::RParen => ")",
-        TokenKind::LBracket => "[",
-        TokenKind::RBracket => "]",
-        TokenKind::LBrace => "{",
-        TokenKind::RBrace => "}",
-        TokenKind::Comma => ",",
-        TokenKind::Semicolon => ";",
-        TokenKind::Newline => "newline",
-        TokenKind::Colon => ":",
-        TokenKind::Dot => ".",
-        TokenKind::Eq => "=",
-        TokenKind::Pipe => "|",
-        TokenKind::Plus => "+",
-        TokenKind::Minus => "-",
-        TokenKind::Star => "*",
-        TokenKind::Slash => "/",
-        TokenKind::Lt => "<",
-        TokenKind::Gt => ">",
-        TokenKind::Bang => "!",
-        TokenKind::Amp => "&",
-        TokenKind::At => "@",
-        TokenKind::Dollar => "$",
-        TokenKind::DotLBrace => ".{",
-        TokenKind::ColonColon => "::",
-        TokenKind::ColonEq => ":=",
-        TokenKind::DotDot => "..",
-        TokenKind::Arrow => "->",
-        TokenKind::FatArrow => "=>",
-        TokenKind::EqEq => "==",
-        TokenKind::BangEq => "!=",
-        TokenKind::LtEq => "<=",
-        TokenKind::GtEq => ">=",
-        TokenKind::AndAnd => "&&",
-        TokenKind::OrOr => "||",
-        TokenKind::PipeGt => "|>",
-        TokenKind::PlusEq => "+=",
-        TokenKind::MinusEq => "-=",
-        TokenKind::StarEq => "*=",
-        TokenKind::SlashEq => "/=",
-        TokenKind::Ident(_) => "identifier",
-        TokenKind::Int(_) => "integer",
-        TokenKind::Float(_) => "float",
-        TokenKind::String(_) => "string",
-        TokenKind::Char(_) => "char",
-        TokenKind::Error => "invalid token",
-        TokenKind::Eof => "end of input",
-    }
-}
-
 #[derive(Clone, Copy)]
 struct ParserCtx<'a> {
     file: FileId,
@@ -225,6 +177,11 @@ impl<'a> ParserCtx<'a> {
             _ => false,
         })
         .ignored()
+    }
+
+    fn is_top_sep(self) -> impl Parser<Token, (), Error = Simple<Token>> + Clone + 'a {
+        filter(|tok: &Token| matches!(tok.kind, TokenKind::Semicolon | TokenKind::Newline))
+            .ignored()
     }
 
     fn skip_newlines(self) -> impl Parser<Token, (), Error = Simple<Token>> + Clone + 'a {
@@ -369,18 +326,23 @@ fn shrubbery_parser<'a>(
         );
         choice((paren, bracket, brace, record_brace, atom))
     });
-    let top_group = shrub
+    let comma = filter(|tok: &Token| tok.kind == TokenKind::Comma).map(move |tok: Token| {
+        let node = ShrubF::Atom(tok);
+        arena.borrow_mut().push(node)
+    });
+    let top_item = choice((shrub, comma));
+    let top_group = top_item
         .repeated()
         .at_least(1)
         .map_with_span(move |items, r| Group {
             items,
             span: to_span(file, r),
         });
-    ctx.is_sep(true)
+    ctx.is_top_sep()
         .repeated()
         .ignore_then(
             top_group
-                .separated_by(ctx.is_sep(true).repeated().at_least(1))
+                .separated_by(ctx.is_top_sep().repeated().at_least(1))
                 .allow_trailing(),
         )
         .then_ignore(end())

@@ -17,20 +17,28 @@ pub use types::{
     FloatTy, IntTy, ParamId, RefMode, Row, RowTail, RowVar, TypeId, TypeKind, TypeStore,
 };
 
-/// Runs type checking after parsing, returning only type-phase diagnostics.
-/// Returns `(None, vec![])` when parsing/enforestation already failed.
+/// Runs type checking after parsing, returning diagnostics and unit file paths.
+pub fn check_types_with_paths(
+    source: &str,
+    files: &HashMap<String, String>,
+) -> (Option<CheckedProgram>, Vec<Diag>, Vec<Option<String>>) {
+    let mut parse_diags = DiagSink::new();
+    let program = Program::build(source, files, &mut parse_diags);
+    let paths = program.unit_paths();
+    if parse_diags.has_errors() {
+        return (None, parse_diags.into_vec(), paths);
+    }
+    let mut type_diags = DiagSink::new();
+    let checked = TypeChecker::new(program, &mut type_diags).run();
+    (Some(checked), type_diags.into_vec(), paths)
+}
+
 pub fn check_types(
     source: &str,
     files: &HashMap<String, String>,
 ) -> (Option<CheckedProgram>, Vec<Diag>) {
-    let mut parse_diags = DiagSink::new();
-    let program = Program::build(source, files, &mut parse_diags);
-    if parse_diags.has_errors() {
-        return (None, Vec::new());
-    }
-    let mut type_diags = DiagSink::new();
-    let checked = TypeChecker::new(program, &mut type_diags).run();
-    (Some(checked), type_diags.into_vec())
+    let (checked, diags, _) = check_types_with_paths(source, files);
+    (checked, diags)
 }
 
 #[cfg(test)]

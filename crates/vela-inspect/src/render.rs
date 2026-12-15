@@ -198,6 +198,7 @@ pub(crate) fn bin_op(op: BinOp) -> &'static str {
         BinOp::Sub => "-",
         BinOp::Mul => "*",
         BinOp::Div => "/",
+        BinOp::Rem => "%",
         BinOp::Eq => "==",
         BinOp::Ne => "!=",
         BinOp::Lt => "<",
@@ -225,5 +226,6 @@ pub(crate) fn assign_op(op: AssignOp) -> &'static str {
         AssignOp::SubAssign => "-=",
         AssignOp::MulAssign => "*=",
         AssignOp::DivAssign => "/=",
+        AssignOp::RemAssign => "%=",
     }
 }

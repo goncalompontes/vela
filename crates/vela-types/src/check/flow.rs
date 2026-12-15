@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use vela_base::Symbol;
 
 use super::TypeChecker;
-use crate::types::{TypeId, TypeKind};
+use crate::types::{IntTy, TypeId, TypeKind};
 
 pub(crate) type LocalId = u32;
 
@@ -84,8 +84,11 @@ impl TypeChecker<'_> {
                 let inner = self.resolve_place(target)?;
                 Some(Place::Field(Box::new(inner), field))
             }
-            ExprKind::Index { target, .. } => {
+            ExprKind::Index { target, index, .. } => {
                 let inner = self.resolve_place(target)?;
+                if !self.expr_types.contains_key(&(self.unit_index, index)) {
+                    let _ = self.check_expr(index, Some(self.store.int_ty(IntTy::I32)));
+                }
                 Some(Place::Index(Box::new(inner)))
             }
             _ => None,

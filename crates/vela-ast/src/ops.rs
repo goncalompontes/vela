@@ -24,6 +24,7 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    Rem,
     Eq,
     Ne,
     Lt,
@@ -42,4 +43,5 @@ pub enum AssignOp {
     SubAssign,
     MulAssign,
     DivAssign,
+    RemAssign,
 }

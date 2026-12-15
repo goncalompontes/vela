@@ -168,6 +168,10 @@ impl Program {
         self.interner.resolve(self.def(id).name)
     }
 
+    pub fn unit_paths(&self) -> Vec<Option<String>> {
+        self.units.iter().map(|unit| unit.path.clone()).collect()
+    }
+
     pub fn is_ancestor(&self, ancestor: ModuleId, mut module: ModuleId) -> bool {
         loop {
             if module == ancestor {

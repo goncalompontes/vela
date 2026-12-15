@@ -371,7 +371,7 @@ impl Lowerer<'_> {
         )
     }
 
-    fn is_never(&self, ty: TypeId) -> bool {
+    pub(super) fn is_never(&self, ty: TypeId) -> bool {
         matches!(
             self.checked.types.kind(self.checked.types.resolve_var(ty)),
             TypeKind::Never

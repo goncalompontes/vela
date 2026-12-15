@@ -54,7 +54,12 @@ impl Builder<'_> {
                 continue;
             };
             let (child_items, child_unit) = if let Some(file_sym) = decl.file {
-                let filename = self.interner.resolve(file_sym).to_owned();
+                let literal = self.interner.resolve(file_sym).to_owned();
+                let base = self
+                    .units
+                    .get(unit_index)
+                    .and_then(|unit| unit.path.as_deref());
+                let filename = resolve_module_path(base, &literal);
                 if self.loading.contains(&filename) {
                     diags.error(decl.span, format!("cyclic module include `{filename}`"));
                     continue;
@@ -346,6 +351,34 @@ impl Builder<'_> {
             };
         }
         Some(id)
+    }
+}
+
+fn resolve_module_path(from: Option<&str>, target: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    if let Some(from) = from {
+        let components: Vec<&str> = from.split('/').collect();
+        for component in &components[..components.len().saturating_sub(1)] {
+            push_component(&mut parts, component);
+        }
+    }
+    for component in target.split('/') {
+        push_component(&mut parts, component);
+    }
+    parts.join("/")
+}
+
+fn push_component<'a>(parts: &mut Vec<&'a str>, component: &'a str) {
+    match component {
+        "" | "." => {}
+        ".." => {
+            if parts.last().is_some_and(|part| *part != "..") {
+                parts.pop();
+            } else {
+                parts.push("..");
+            }
+        }
+        other => parts.push(other),
     }
 }
 

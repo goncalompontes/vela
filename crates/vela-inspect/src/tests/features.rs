@@ -124,3 +124,36 @@ pick :: fn(c: Color) -> i32 {
     let fix = semantic::non_exhaustive_match_fix(&analysis, diagnostic.primary).expect("fix");
     assert!(fix.text.contains("_ =>"), "{}", fix.text);
 }
+
+#[test]
+fn reports_nested_module_parse_errors_with_relative_paths() {
+    let mut files = HashMap::new();
+    files.insert(
+        "pkg/outer.vl".to_owned(),
+        "pub inner :: mod \"inner.vl\"\n".to_owned(),
+    );
+    files.insert("pkg/inner.vl".to_owned(), "bad :: fn( {\n".to_owned());
+    let src = "pkg :: mod \"pkg/outer.vl\"\nmain :: fn() -> i32 => 0\n";
+    let analysis = Analysis::analyze_with_files(src, &files);
+    assert!(analysis.has_errors());
+    assert!(
+        analysis
+            .unit_paths
+            .iter()
+            .flatten()
+            .any(|path| path == "pkg/inner.vl")
+    );
+    assert!(!analysis.diagnostics.is_empty());
+    assert_eq!(
+        crate::resolve_module_path(Some("pkg/outer.vl"), "inner.vl"),
+        "pkg/inner.vl"
+    );
+    assert_eq!(
+        crate::resolve_module_path(Some("benchmarks/vela/x.vl"), "../../std/std.vl"),
+        "std/std.vl"
+    );
+    assert_eq!(
+        crate::resolve_module_path(Some("std/std.vl"), "math.vl"),
+        "std/math.vl"
+    );
+}

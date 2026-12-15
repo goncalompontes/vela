@@ -45,6 +45,7 @@ fn transfer_statement(
             {
                 report(
                     body,
+                    checked,
                     diags,
                     statement.span,
                     place,
@@ -58,6 +59,7 @@ fn transfer_statement(
             if TypeFacts::of(checked, ty).linear && state_of(state, place) != InitState::Moved {
                 report(
                     body,
+                    checked,
                     diags,
                     statement.span,
                     place,
@@ -121,6 +123,7 @@ fn transfer_operand(
             if place::is_deref_path(&place::path(place)) {
                 report(
                     body,
+                    checked,
                     diags,
                     span,
                     place,
@@ -221,6 +224,7 @@ fn require_init(
     if state_of(state, place) != InitState::Init {
         report(
             body,
+            checked,
             diags,
             span,
             place,
@@ -232,6 +236,7 @@ fn require_init(
 
 fn report(
     body: &MirBody,
+    checked: &CheckedProgram,
     diags: &mut DiagSink,
     span: vela_base::Span,
     place: &Place,
@@ -241,7 +246,10 @@ fn report(
         .locals
         .get(place.local.0 as usize)
         .and_then(|decl| decl.name)
-        .map_or_else(|| format!("_{}", place.local.0), |name| format!("{name:?}"));
+        .map_or_else(
+            || format!("_{}", place.local.0),
+            |name| checked.program.interner.resolve(name).to_owned(),
+        );
     diags.error(span, format!("{message}: `{name}`"));
 }
 

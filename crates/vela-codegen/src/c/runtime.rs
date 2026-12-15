@@ -18,6 +18,13 @@ typedef struct {
     size_t cap;
 } vela_string;
 
+static void vela_string_drop(vela_string* string) {
+    free(string->ptr);
+    string->ptr = NULL;
+    string->len = 0;
+    string->cap = 0;
+}
+
 static void vela_println(vela_str value) {
     if (value.len > 0) {
         fwrite(value.ptr, 1, value.len, stdout);

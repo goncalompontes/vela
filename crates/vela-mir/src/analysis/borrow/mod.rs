@@ -23,6 +23,7 @@ pub(super) type Origins = BTreeSet<OriginId>;
 
 pub(super) struct Uses {
     pub statements: Vec<Vec<Origins>>,
+    pub defs: Vec<Vec<Origins>>,
     pub terminators: Vec<Origins>,
     pub constraints: Vec<SubsetConstraint>,
 }
@@ -30,6 +31,7 @@ pub(super) struct Uses {
 pub fn check(body: &mut MirBody, checked: &CheckedProgram, diags: &mut DiagSink) {
     let call_origins = prepare_call_origins(body, checked);
     let loan_creations = collect_loan_creations(body);
+    let reach = block_reachability(body);
     let entries = origin_dataflow(body, checked, &call_origins);
     let uses = collect_uses(body, checked, &entries, &call_origins);
     body.constraints = uses.constraints.clone();
@@ -43,12 +45,15 @@ pub fn check(body: &mut MirBody, checked: &CheckedProgram, diags: &mut DiagSink)
         live.extend(uses.terminators[index].iter().copied());
         let mut before = vec![Origins::new(); block.statements.len()];
         for stmt_index in (0..block.statements.len()).rev() {
+            for origin in &uses.defs[index][stmt_index] {
+                live.remove(origin);
+            }
             live.extend(uses.statements[index][stmt_index].iter().copied());
             before[stmt_index] = live.clone();
         }
         for (stmt_index, statement) in block.statements.iter().enumerate() {
             let closed = close_live(body, &before[stmt_index], &uses.constraints);
-            let active = filter_created(body, &closed, &loan_creations, index, stmt_index);
+            let active = filter_created(body, &closed, &loan_creations, &reach, index, stmt_index);
             conflicts::check_statement(body, statement, &active, checked, diags);
         }
         let return_live = close_live(body, &uses.terminators[index], &uses.constraints);
@@ -72,10 +77,27 @@ pub(super) fn collect_loan_creations(body: &MirBody) -> BTreeMap<LoanId, (usize,
     map
 }
 
+fn block_reachability(body: &MirBody) -> Vec<BTreeSet<usize>> {
+    let mut result = Vec::with_capacity(body.blocks.len());
+    for block in 0..body.blocks.len() {
+        let mut seen = BTreeSet::new();
+        let mut queue = successors(&body.blocks[block].terminator);
+        while let Some(next) = queue.pop() {
+            let index = next.0 as usize;
+            if seen.insert(index) {
+                queue.extend(successors(&body.blocks[index].terminator));
+            }
+        }
+        result.push(seen);
+    }
+    result
+}
+
 pub(super) fn filter_created(
     body: &MirBody,
     live: &Origins,
     creations: &BTreeMap<LoanId, (usize, usize)>,
+    reach: &[BTreeSet<usize>],
     block: usize,
     stmt: usize,
 ) -> Origins {
@@ -88,10 +110,15 @@ pub(super) fn filter_created(
             if origin.loans.is_empty() {
                 return true;
             }
-            !origin.loans.iter().any(|loan| {
-                creations
-                    .get(loan)
-                    .is_some_and(|&(b, s)| b == block && s >= stmt)
+            origin.loans.iter().any(|loan| {
+                let Some(&(created_block, created_stmt)) = creations.get(loan) else {
+                    return true;
+                };
+                if created_block == block {
+                    stmt > created_stmt
+                } else {
+                    reach[created_block].contains(&block)
+                }
             })
         })
         .collect()

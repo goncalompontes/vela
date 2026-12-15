@@ -30,6 +30,7 @@ pub enum TokenKind {
     Amp = b'&',
     At = b'@',
     Dollar = b'$',
+    Percent = b'%',
 
     // Multi-char & payload variants start at 128
     DotLBrace = 128, // `.{`
@@ -49,6 +50,7 @@ pub enum TokenKind {
     MinusEq,         // `-=`
     StarEq,          // `*=`
     SlashEq,         // `/=`
+    PercentEq,       // `%=`
 
     Ident(Symbol),
     Int(i64),
@@ -164,8 +166,12 @@ enum RawToken {
     Star,
     #[token("/=")]
     SlashEq,
+    #[token("%=")]
+    PercentEq,
     #[token("/")]
     Slash,
+    #[token("%")]
+    Percent,
     #[token("@")]
     At,
     #[token("$")]
@@ -316,6 +322,8 @@ impl<'src, 'ctx> Lexer<'src, 'ctx> {
             RawToken::Star => TokenKind::Star,
             RawToken::SlashEq => TokenKind::SlashEq,
             RawToken::Slash => TokenKind::Slash,
+            RawToken::PercentEq => TokenKind::PercentEq,
+            RawToken::Percent => TokenKind::Percent,
             RawToken::At => TokenKind::At,
             RawToken::Dollar => TokenKind::Dollar,
             _ => TokenKind::Error,

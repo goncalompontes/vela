@@ -260,6 +260,7 @@ impl<'a> Enforester<'a> {
                     | TokenKind::MinusEq
                     | TokenKind::StarEq
                     | TokenKind::SlashEq
+                    | TokenKind::PercentEq
             ),
         }
     }

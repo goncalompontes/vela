@@ -313,7 +313,7 @@ impl TypeChecker<'_> {
 
     fn check_binary(&mut self, op: BinOp, lhs: ExprId, rhs: ExprId, span: Span) -> TypeId {
         match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
                 let left = self.check_expr(lhs, None);
                 let right = self.check_expr(rhs, None);
                 let left = self.ensure_numeric(left, span);
@@ -335,10 +335,16 @@ impl TypeChecker<'_> {
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 let left = self.check_expr(lhs, None);
                 let right = self.check_expr(rhs, None);
-                let left = self.ensure_numeric(left, span);
-                let right = self.ensure_numeric(right, span);
-                if let Err(error) = self.store.unify(left, right) {
-                    self.error_at(span, error);
+                let left_ty = self.store.resolve_var(left);
+                let right_ty = self.store.resolve_var(right);
+                let ordered = matches!(self.store.kind(left_ty), TypeKind::Char)
+                    && matches!(self.store.kind(right_ty), TypeKind::Char);
+                if !ordered {
+                    let left = self.ensure_numeric(left, span);
+                    let right = self.ensure_numeric(right, span);
+                    if let Err(error) = self.store.unify(left, right) {
+                        self.error_at(span, error);
+                    }
                 }
                 self.store.bool_ty
             }

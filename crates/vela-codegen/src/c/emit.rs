@@ -57,6 +57,10 @@ pub(super) fn emit_program(program: &MirProgram) -> Result<String, CodegenError>
         out.push_str(definition);
         out.push_str("\n\n");
     }
+    for helper in emitter.types.helper_definitions() {
+        out.push_str(helper);
+        out.push_str("\n\n");
+    }
     for definition in &emitter.string_defs {
         out.push_str(definition);
         out.push('\n');
@@ -105,7 +109,12 @@ impl CEmitter<'_> {
             if local.is_param {
                 continue;
             }
-            let _ = writeln!(out, "    {} _{};", self.types.ctype(local.ty)?, index);
+            let _ = writeln!(
+                out,
+                "    {} _{} = {{0}};",
+                self.types.ctype(local.ty)?,
+                index
+            );
         }
         let _ = writeln!(out, "    goto bb0;");
         for (index, block) in body.blocks.iter().enumerate() {
@@ -128,6 +137,35 @@ impl CEmitter<'_> {
                 StatementKind::Assign { place, rvalue } => {
                     let place_text = self.c_place(body, place)?;
                     let ty = place_type(self.program, body, place);
+                    if let vela_mir::Rvalue::Use(
+                        vela_mir::Operand::Copy(source) | vela_mir::Operand::Move(source),
+                    ) = rvalue
+                    {
+                        let source_ty = place_type(self.program, body, source);
+                        let source_kind = self
+                            .program
+                            .types()
+                            .kind(self.program.types().resolve_var(source_ty))
+                            .clone();
+                        let target_kind = self
+                            .program
+                            .types()
+                            .kind(self.program.types().resolve_var(ty))
+                            .clone();
+                        if matches!(source_kind, TypeKind::Variant(_))
+                            && matches!(target_kind, TypeKind::Variant(_))
+                            && self.types.ctype(source_ty)? != self.types.ctype(ty)?
+                        {
+                            return Err(CodegenError::new(
+                                "structural variant coercion is not supported by the C backend yet",
+                            ));
+                        }
+                    }
+                    if !same_place_assignment(place, rvalue)
+                        && let Some(helper) = self.types.drop_helper(ty)?
+                    {
+                        let _ = writeln!(out, "    {helper}(&({place_text}));");
+                    }
                     let value = self.c_rvalue(body, rvalue, ty)?;
                     if is_unit(self.program, ty) && matches!(rvalue, vela_mir::Rvalue::Call { .. })
                     {
@@ -138,7 +176,12 @@ impl CEmitter<'_> {
                 }
                 StatementKind::Drop(place) => {
                     let place_text = self.c_place(body, place)?;
-                    let _ = writeln!(out, "    /* drop {place_text} */;");
+                    let ty = place_type(self.program, body, place);
+                    if let Some(helper) = self.types.drop_helper(ty)? {
+                        let _ = writeln!(out, "    {helper}(&({place_text}));");
+                    } else {
+                        let _ = writeln!(out, "    /* drop {place_text} */;");
+                    }
                 }
                 StatementKind::StorageLive(_)
                 | StatementKind::StorageDead(_)
@@ -243,6 +286,14 @@ pub(super) fn place_type(
         .last()
         .and_then(vela_mir::Projection::ty)
         .unwrap_or_else(|| body.locals[place.local.0 as usize].ty)
+}
+
+fn same_place_assignment(place: &vela_mir::Place, rvalue: &vela_mir::Rvalue) -> bool {
+    matches!(
+        rvalue,
+        vela_mir::Rvalue::Use(vela_mir::Operand::Copy(source) | vela_mir::Operand::Move(source))
+            if source == place
+    )
 }
 
 pub(super) fn is_unit(program: &MirProgram, ty: vela_mir::TypeId) -> bool {
