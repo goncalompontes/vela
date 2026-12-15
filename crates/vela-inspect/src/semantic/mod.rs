@@ -6,12 +6,14 @@ mod decls;
 mod highlights;
 mod nav;
 mod symbols;
+mod typed;
 
 use vela_base::Span;
 
 use crate::pipeline::Analysis;
 
 pub use highlights::highlights;
+pub use typed::{TypeHint, inlay_hints};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HighlightKind {
@@ -116,7 +118,11 @@ pub struct CompletionCandidate {
 }
 
 pub fn hover(analysis: &Analysis, offset: u32) -> Option<HoverInfo> {
-    nav::hover(analysis, offset)
+    let mut info = nav::hover(analysis, offset)?;
+    if let Some(ty) = typed::hover_type(analysis, offset) {
+        info.markdown = format!("{}\n\n**Type:** `{ty}`", info.markdown);
+    }
+    Some(info)
 }
 
 pub fn definition(analysis: &Analysis, offset: u32) -> Option<Span> {

@@ -9,10 +9,11 @@ use tower_lsp::lsp_types::{
     CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
     DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
     GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability, InitializeParams,
-    InitializeResult, InitializedParams, MessageType, OneOf, SemanticTokens,
-    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
-    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url,
+    InitializeResult, InitializedParams, InlayHint, InlayHintKind, InlayHintLabel,
+    InlayHintOptions, InlayHintParams, InlayHintServerCapabilities, MessageType, OneOf,
+    SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions,
+    SemanticTokensParams, SemanticTokensResult, SemanticTokensServerCapabilities,
+    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 use vela_inspect::Analysis;
@@ -139,9 +140,41 @@ impl LanguageServer for Backend {
             Ok(Some(CompletionResponse::Array(items)))
         }
     }
+
+    async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+        let Some(text) = self.document(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        let analysis = Analysis::analyze(&text);
+        let layout = vela_inspect::SourceLayout::new(&analysis.source);
+        let start = layout.offset_utf16(params.range.start.line, params.range.start.character);
+        let end = layout.offset_utf16(params.range.end.line, params.range.end.character);
+        let hints = vela_inspect::semantic::inlay_hints(&analysis)
+            .into_iter()
+            .filter(|hint| hint.span.start >= start && hint.span.start <= end)
+            .map(|hint| {
+                let (line, character) = layout.line_utf16(hint.span.end);
+                InlayHint {
+                    position: tower_lsp::lsp_types::Position { line, character },
+                    label: InlayHintLabel::String(hint.label),
+                    kind: Some(InlayHintKind::TYPE),
+                    text_edits: None,
+                    tooltip: None,
+                    padding_left: Some(true),
+                    padding_right: None,
+                    data: None,
+                }
+            })
+            .collect::<Vec<_>>();
+        if hints.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(hints))
+        }
+    }
 }
 
-fn server_capabilities() -> ServerCapabilities {
+pub(crate) fn server_capabilities() -> ServerCapabilities {
     ServerCapabilities {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(
@@ -161,6 +194,9 @@ fn server_capabilities() -> ServerCapabilities {
             trigger_characters: Some(vec![".".to_owned(), ":".to_owned()]),
             ..CompletionOptions::default()
         }),
+        inlay_hint_provider: Some(OneOf::Right(InlayHintServerCapabilities::Options(
+            InlayHintOptions::default(),
+        ))),
         ..ServerCapabilities::default()
     }
 }

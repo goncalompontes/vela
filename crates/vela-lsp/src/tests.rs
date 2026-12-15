@@ -5,6 +5,7 @@ use crate::analysis::{
     completion_items, definition, diagnostics, document_symbols, highlight_token_type, hover,
     semantic_tokens,
 };
+use crate::server::server_capabilities;
 
 fn decode_tokens(tokens: &[SemanticToken]) -> Vec<(u32, u32, u32, u32)> {
     let mut line = 0u32;
@@ -26,6 +27,24 @@ fn position_at(analysis: &Analysis, offset: u32) -> Position {
     let layout = SourceLayout::new(&analysis.source);
     let (line, character) = layout.line_utf16(offset);
     Position { line, character }
+}
+
+#[test]
+fn advertises_inlay_hints_and_typed_hover() {
+    let capabilities = server_capabilities();
+    assert!(capabilities.inlay_hint_provider.is_some());
+    assert!(capabilities.hover_provider.is_some());
+
+    let src = "\
+Point :: data { x: i32, y: i32 }
+p := Point.{ x: 1, y: 2 }
+";
+    let analysis = Analysis::analyze(src);
+    let position = position_at(&analysis, src.find("p := ").unwrap() as u32 + 1);
+    let hover = hover(&analysis, position).expect("hover");
+    let text = format!("{hover:?}");
+    assert!(text.contains("**Type:**"), "{text}");
+    assert!(text.contains("i32") || text.contains("Point"), "{text}");
 }
 
 #[test]

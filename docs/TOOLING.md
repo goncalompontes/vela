@@ -158,11 +158,14 @@ snapshot through the LSP as custom AST-view requests.
 `vela-lsp` is built on the same `vela-inspect` analysis engine, so diagnostics,
 semantic tokens, hover, and navigation stay consistent with the playground:
 
-- **Diagnostics** from the full lexer → Shrubbery → macro enforestation pipeline.
+- **Diagnostics** from the full lexer → Shrubbery → macro enforestation → type
+  checker → MIR pipeline.
 - **Semantic tokens** for keywords, types, functions, macros, variables,
   properties, enum members, numbers, strings, operators, and comments.
 - **Hover** showing binding scopes/definitions, function signatures, data
-  fields, trait members, macro declarations, and builtin types.
+  fields, trait members, macro declarations, and builtin types, plus inferred
+  types from the checked program.
+- **Inlay hints** for inferred binding types on unannotated bindings.
 - **Go to definition** for variables, bindings, functions, types, macros, and
   fields/members.
 - **Document symbols** for functions, data types (with fields/variants),
