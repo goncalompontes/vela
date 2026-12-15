@@ -87,7 +87,7 @@ pub fn display_type(checked: &CheckedProgram, ty: TypeId) -> String {
     display_inner(checked, ty, 0)
 }
 
-fn typed_root(analysis: &Analysis) -> Option<(&CheckedProgram, usize)> {
+pub(super) fn typed_root(analysis: &Analysis) -> Option<(&CheckedProgram, usize)> {
     let mir = analysis.mir.as_ref()?;
     let checked = &mir.checked;
     let root = checked.program.root;
@@ -101,11 +101,11 @@ fn has_explicit_type(source: &str, span: Span) -> bool {
     rest.starts_with(':') && !rest.starts_with(":=")
 }
 
-fn contains(span: Span, offset: u32) -> bool {
+pub(super) fn contains(span: Span, offset: u32) -> bool {
     span.start <= offset && offset <= span.end
 }
 
-fn smallest_expr(analysis: &Analysis, offset: u32) -> Option<(vela_ast::ExprId, Span)> {
+pub(super) fn smallest_expr(analysis: &Analysis, offset: u32) -> Option<(vela_ast::ExprId, Span)> {
     analysis
         .enforest
         .unit

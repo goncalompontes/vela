@@ -14,6 +14,7 @@ use crate::{dot, json, text};
 
 pub struct Analysis {
     pub source: String,
+    pub files: HashMap<String, String>,
     pub interner: Interner<Symbol>,
     pub tokens: Vec<Token>,
     pub shrub: ShrubberyTree,
@@ -26,6 +27,10 @@ impl Analysis {
     /// Run the full front-end over `source`, preserving tokens, Shrubbery tree,
     /// enforested AST, MIR, and every diagnostic.
     pub fn analyze(source: &str) -> Self {
+        Self::analyze_with_files(source, &HashMap::new())
+    }
+
+    pub fn analyze_with_files(source: &str, files: &HashMap<String, String>) -> Self {
         let interner = Interner::new();
         let mut diags = DiagSink::new();
         let lexed: Vec<_> = Lexer::new(FileId(0), source, &interner).collect();
@@ -40,7 +45,7 @@ impl Analysis {
         let (typed, type_diags) = if parse_failed {
             (None, Vec::new())
         } else {
-            vela_types::check_types(source, &HashMap::new())
+            vela_types::check_types(source, files)
         };
         let type_failed = type_diags
             .iter()
@@ -62,6 +67,7 @@ impl Analysis {
         };
         Self {
             source: source.to_owned(),
+            files: files.clone(),
             interner,
             tokens,
             shrub,

@@ -93,6 +93,9 @@ pub(super) fn definition(analysis: &Analysis, offset: u32) -> Option<Span> {
 }
 
 pub(super) fn completions(analysis: &Analysis, offset: u32) -> Vec<CompletionCandidate> {
+    if let Some(members) = super::members::member_completions(analysis, offset) {
+        return members;
+    }
     let prefix = identifier_prefix(analysis, offset);
     let mut candidates = Vec::new();
     add_keywords(&mut candidates);
@@ -162,7 +165,7 @@ fn add_bindings(analysis: &Analysis, candidates: &mut Vec<CompletionCandidate>) 
     }
 }
 
-fn identifier_prefix(analysis: &Analysis, offset: u32) -> String {
+pub(super) fn identifier_prefix(analysis: &Analysis, offset: u32) -> String {
     let source = &analysis.source;
     let mut end = (offset as usize).min(source.len());
     while end > 0 && !source.is_char_boundary(end) {
@@ -182,7 +185,7 @@ fn identifier_prefix(analysis: &Analysis, offset: u32) -> String {
     source[start..end].to_owned()
 }
 
-fn token_at(analysis: &Analysis, offset: u32) -> Option<Token> {
+pub(super) fn token_at(analysis: &Analysis, offset: u32) -> Option<Token> {
     let skip = |token: &Token| {
         matches!(
             token.kind,
@@ -202,11 +205,11 @@ fn token_at(analysis: &Analysis, offset: u32) -> Option<Token> {
         .copied()
 }
 
-fn same_span(left: Span, right: Span) -> bool {
+pub(super) fn same_span(left: Span, right: Span) -> bool {
     left.start == right.start && left.end == right.end
 }
 
-fn binder_at(analysis: &Analysis, span: Span) -> Option<&vela_macro::BindingInfo> {
+pub(super) fn binder_at(analysis: &Analysis, span: Span) -> Option<&vela_macro::BindingInfo> {
     analysis
         .enforest
         .bindings
@@ -214,7 +217,10 @@ fn binder_at(analysis: &Analysis, span: Span) -> Option<&vela_macro::BindingInfo
         .find(|binding| same_span(binding.span, span))
 }
 
-fn resolved_binding(analysis: &Analysis, span: Span) -> Option<&vela_macro::BindingInfo> {
+pub(super) fn resolved_binding(
+    analysis: &Analysis,
+    span: Span,
+) -> Option<&vela_macro::BindingInfo> {
     let (id, _) = ident_expr_at(analysis, span)?;
     let binding_id = analysis.enforest.resolutions.get(&id).copied().flatten()?;
     analysis
@@ -224,7 +230,7 @@ fn resolved_binding(analysis: &Analysis, span: Span) -> Option<&vela_macro::Bind
         .find(|binding| binding.id == binding_id)
 }
 
-fn ident_expr_at(analysis: &Analysis, span: Span) -> Option<(ExprId, Symbol)> {
+pub(super) fn ident_expr_at(analysis: &Analysis, span: Span) -> Option<(ExprId, Symbol)> {
     analysis.enforest.unit.exprs.iter().find_map(|(id, expr)| {
         let ExprKind::Ident {
             name,

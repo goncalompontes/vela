@@ -1,3 +1,5 @@
+mod features;
+
 use serde_json::Value;
 
 use super::{Analysis, HighlightKind, SAMPLES, semantic};
@@ -44,36 +46,6 @@ fn json_output_contains_tokens_shrub_ast_and_dot() {
         json["shrubDot"]
             .as_str()
             .is_some_and(|dot| dot.starts_with("digraph"))
-    );
-}
-
-#[test]
-fn typed_hover_and_inlay_hints_use_checked_facts() {
-    let src = "\
-Point :: data { x: i32, y: i32 }
-add :: fn(a: i32, b: i32) -> i32 => a + b
-p := Point.{ x: 1, y: 2 }
-total := add(p.x, 2)
-";
-    let analysis = Analysis::analyze(src);
-    assert!(!analysis.has_errors(), "diags: {:?}", analysis.diagnostics);
-    let field = src.rfind("p.x").unwrap() as u32 + 2;
-    let hover = semantic::hover(&analysis, field).expect("typed hover");
-    assert!(hover.markdown.contains("**Type:**"), "{}", hover.markdown);
-    assert!(hover.markdown.contains("i32"), "{}", hover.markdown);
-
-    let hints = semantic::inlay_hints(&analysis);
-    let labels = hints
-        .iter()
-        .map(|hint| hint.label.as_str())
-        .collect::<Vec<_>>();
-    assert!(
-        labels.iter().any(|label| label.contains("Point")),
-        "{labels:?}"
-    );
-    assert!(
-        labels.iter().any(|label| label.contains("i32")),
-        "{labels:?}"
     );
 }
 

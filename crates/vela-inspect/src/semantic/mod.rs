@@ -3,8 +3,13 @@
 mod ast_walk;
 mod comments;
 mod decls;
+mod format;
 mod highlights;
+mod members;
 mod nav;
+mod quickfix;
+mod references;
+mod signature;
 mod symbols;
 mod typed;
 
@@ -12,7 +17,13 @@ use vela_base::Span;
 
 use crate::pipeline::Analysis;
 
+pub use format::format_source;
 pub use highlights::highlights;
+pub use quickfix::{Replacement, non_exhaustive_match_fix};
+pub use references::{
+    DefinitionLocation, Reference, definition_location, prepare_rename, references,
+};
+pub use signature::{SignatureInfo, signature_at_offset};
 pub use typed::{TypeHint, inlay_hints};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -108,6 +119,8 @@ pub enum CompletionKind {
     Function,
     Macro,
     Variable,
+    Field,
+    Method,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
