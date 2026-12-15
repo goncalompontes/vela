@@ -1007,6 +1007,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vela-codegen"
+version = "0.1.0"
+dependencies = [
+ "vela-ast",
+ "vela-base",
+ "vela-mir",
+ "vela-types",
+]
+
+[[package]]
 name = "vela-inspect"
 version = "0.1.0"
 dependencies = [
@@ -1084,6 +1094,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "vela-base",
+ "vela-codegen",
  "vela-inspect",
  "vela-lexer",
  "vela-macro",

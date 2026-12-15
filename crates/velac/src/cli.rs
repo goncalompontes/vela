@@ -17,12 +17,37 @@ pub enum DumpKind {
 
 #[derive(Debug)]
 pub enum Command {
-    Check { file: String },
-    Tokens { file: String, json: bool },
-    Shrub { file: String, format: Format },
-    Ast { file: String, format: Format },
-    Mir { file: String, format: Format },
-    Playground { file: Option<String>, port: u16 },
+    Check {
+        file: String,
+    },
+    Tokens {
+        file: String,
+        json: bool,
+    },
+    Shrub {
+        file: String,
+        format: Format,
+    },
+    Ast {
+        file: String,
+        format: Format,
+    },
+    Mir {
+        file: String,
+        format: Format,
+    },
+    Build {
+        file: String,
+        output: Option<String>,
+    },
+    Run {
+        file: String,
+        args: Vec<String>,
+    },
+    Playground {
+        file: Option<String>,
+        port: u16,
+    },
     Help,
 }
 
@@ -42,6 +67,8 @@ where
         "shrub" => parse_dump(args, DumpKind::Shrub),
         "ast" => parse_dump(args, DumpKind::Ast),
         "mir" => parse_dump(args, DumpKind::Mir),
+        "build" => parse_build(args),
+        "run" => parse_run(args),
         "playground" => parse_playground(args),
         path => Ok(Command::Check {
             file: path.to_owned(),
@@ -84,6 +111,40 @@ fn parse_dump(args: Vec<String>, kind: DumpKind) -> Result<Command, String> {
         DumpKind::Tokens => Command::Tokens { file, json },
     };
     Ok(command)
+}
+
+fn parse_build(args: Vec<String>) -> Result<Command, String> {
+    let mut file = None;
+    let mut output = None;
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        if arg == "-o" || arg == "--output" {
+            let value = iter
+                .next()
+                .ok_or_else(|| format!("{arg} requires a path"))?;
+            output = Some(value);
+        } else if let Some(value) = arg.strip_prefix("--output=") {
+            output = Some(value.to_owned());
+        } else if arg.starts_with('-') && arg != "-" {
+            return Err(format!("unknown flag `{arg}`"));
+        } else if file.replace(arg).is_some() {
+            return Err("build accepts exactly one input file".to_owned());
+        }
+    }
+    let file = file.ok_or_else(|| "build requires an input file".to_owned())?;
+    Ok(Command::Build { file, output })
+}
+
+fn parse_run(args: Vec<String>) -> Result<Command, String> {
+    let mut iter = args.into_iter();
+    let file = iter
+        .next()
+        .ok_or_else(|| "run requires an input file".to_owned())?;
+    let mut rest = iter.collect::<Vec<_>>();
+    if rest.first().is_some_and(|arg| arg == "--") {
+        rest.remove(0);
+    }
+    Ok(Command::Run { file, args: rest })
 }
 
 fn parse_playground(args: Vec<String>) -> Result<Command, String> {
@@ -145,6 +206,8 @@ Usage:
   velac shrub <file> [--json|--dot]  Dump the Shrubbery group tree
   velac ast <file> [--json|--dot]    Dump the enforested AST
   velac mir <file> [--json|--dot]    Dump monomorphized MIR, loans, and origins
+  velac build <file> [-o output]     Compile to a native executable
+  velac run <file> [-- args...]      Compile and run a native executable
   velac playground [file] [--port PORT]  Open the interactive AST playground
   velac <file>                    Shorthand for `velac check <file>`
 
@@ -185,6 +248,17 @@ mod tests {
                 format: Format::Json,
                 ..
             })
+        ));
+        assert!(matches!(
+            parse(&["build", "a.vl", "-o", "out"]),
+            Ok(Command::Build {
+                output: Some(ref output),
+                ..
+            }) if output == "out"
+        ));
+        assert!(matches!(
+            parse(&["run", "a.vl", "--", "one", "two"]),
+            Ok(Command::Run { args, .. }) if args == ["one", "two"]
         ));
         assert!(matches!(
             parse(&["shrub", "-"]),

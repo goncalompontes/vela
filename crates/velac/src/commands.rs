@@ -22,6 +22,8 @@ pub fn run(command: &Command) -> i32 {
         Command::Shrub { file, format } => run_dump(file, DumpKind::Shrub, *format),
         Command::Ast { file, format } => run_dump(file, DumpKind::Ast, *format),
         Command::Mir { file, format } => run_dump(file, DumpKind::Mir, *format),
+        Command::Build { file, output } => run_build(file, output.as_deref()),
+        Command::Run { file, args } => run_program(file, args),
         Command::Playground { file, port } => run_playground(file.as_deref(), *port),
     }
 }
@@ -82,6 +84,103 @@ fn run_dump(file: &str, kind: DumpKind, format: Format) -> i32 {
         }
     }
     0
+}
+
+fn run_build(file: &str, output: Option<&str>) -> i32 {
+    let temp = temp_dir();
+    if let Err(error) = fs::create_dir_all(&temp) {
+        return fail(&format!("could not create temporary directory: {error}"));
+    }
+    let output = output.map_or_else(|| default_output(file), std::path::PathBuf::from);
+    let status = compile(file, &output, &temp, true);
+    let _ = fs::remove_dir_all(&temp);
+    status
+}
+
+fn run_program(file: &str, args: &[String]) -> i32 {
+    let temp = temp_dir();
+    if let Err(error) = fs::create_dir_all(&temp) {
+        return fail(&format!("could not create temporary directory: {error}"));
+    }
+    let binary = temp.join("program");
+    let status = compile(file, &binary, &temp, false);
+    if status != 0 {
+        let _ = fs::remove_dir_all(&temp);
+        return status;
+    }
+    let status = std::process::Command::new(&binary).args(args).status();
+    let _ = fs::remove_dir_all(&temp);
+    match status {
+        Ok(status) => status.code().unwrap_or(2),
+        Err(error) => fail(&format!("could not run generated program: {error}")),
+    }
+}
+
+fn compile(file: &str, output: &std::path::Path, temp: &std::path::Path, announce: bool) -> i32 {
+    let (analysis, label) = match load(file) {
+        Ok(loaded) => loaded,
+        Err(error) => return fail(&error),
+    };
+    print_diagnostics(&analysis, &label);
+    if analysis.has_errors() {
+        return 1;
+    }
+    let Some(mir) = analysis.mir.as_ref() else {
+        return fail("MIR is unavailable");
+    };
+    if !mir.bodies.iter().any(|body| body.name == "main") {
+        return fail("no `main` function to build");
+    }
+    let source = match vela_codegen::emit_c(mir) {
+        Ok(source) => source,
+        Err(error) => return fail(&format!("code generation failed: {error}")),
+    };
+    let source_path = temp.join("main.c");
+    if let Err(error) = fs::write(&source_path, source) {
+        return fail(&format!("could not write generated C: {error}"));
+    }
+    let compiled = std::process::Command::new("cc")
+        .arg("-std=c11")
+        .arg("-O2")
+        .arg("-o")
+        .arg(output)
+        .arg(&source_path)
+        .output();
+    match compiled {
+        Ok(compiled) if compiled.status.success() => {
+            if announce {
+                println!("{}", output.display());
+            }
+            0
+        }
+        Ok(compiled) => {
+            eprintln!("velac: cc failed with status {}", compiled.status);
+            let stderr = String::from_utf8_lossy(&compiled.stderr);
+            if !stderr.is_empty() {
+                eprintln!("{stderr}");
+            }
+            2
+        }
+        Err(error) => fail(&format!("could not invoke cc: {error}")),
+    }
+}
+
+fn default_output(file: &str) -> std::path::PathBuf {
+    if file == "-" {
+        return std::path::PathBuf::from("a.out");
+    }
+    let path = std::path::Path::new(file);
+    path.file_stem().map_or_else(
+        || std::path::PathBuf::from("a.out"),
+        std::path::PathBuf::from,
+    )
+}
+
+fn temp_dir() -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    std::env::temp_dir().join(format!("velac-{}-{nanos}", std::process::id()))
 }
 
 fn run_playground(file: Option<&str>, port: u16) -> i32 {
