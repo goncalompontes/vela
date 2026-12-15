@@ -1,6 +1,11 @@
 # Vela
 
+[![CI](https://github.com/goncalompontes/vela/actions/workflows/ci.yml/badge.svg)](https://github.com/goncalompontes/vela/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
 **Vela** (`.vl`) is an AOT-compiled systems programming language bootstrapped in Rust. It blends imperative control and zero-cost abstractions with functional expressiveness.
+
+> Vela is under active development. The C bootstrap backend can build and run native programs today; QBE, effects, layout optimization, and the full standard library are still ahead.
 
 ## Core Pillars
 
@@ -26,9 +31,11 @@
 
 ```bash
 cargo build
-cargo test
+cargo test --workspace --exclude zed-vela
 ./scripts/check-style.sh   # rustfmt, file/function style limits, clippy, tests
 ```
+
+The current codegen backend emits C11 and invokes the system `cc`. QBE is not required yet; the QBE backend will live behind the same `Backend` trait.
 
 ## Experimenting
 
@@ -36,6 +43,23 @@ cargo test
 cargo run -p velac -- check program.vl
 cargo run -p velac -- ast program.vl          # add --json or --dot for machine output
 cargo run -p velac -- mir program.vl          # CFG, typed places, loans, origins
+cargo run -p velac -- build program.vl -o app # compile to a native executable
+cargo run -p velac -- run program.vl          # compile and execute
 cargo run -p velac -- shrub --dot program.vl | dot -Tsvg > shrub.svg
 cargo run -p velac -- playground              # live AST/shrubbery/token explorer at :7878
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md). The project follows the style limits in [docs/STYLE.md](docs/STYLE.md).
+
+## License
+
+Licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Vela shall be dual-licensed as above, without additional terms or conditions.

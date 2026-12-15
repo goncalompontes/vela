@@ -1,0 +1,36 @@
+name: Feature request
+description: Propose a language, compiler, or tooling improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What is difficult or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Include syntax or examples if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - language semantics
+        - parser / macros
+        - type checker
+        - MIR / ownership
+        - codegen
+        - CLI
+        - LSP / playground
+        - documentation
+        - other

@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a compiler, tooling, or runtime bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: A small `.vl` program or command that triggers the issue.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include diagnostics, exit code, or generated output.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      placeholder: e.g. main @ 746dfb6
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - parser / macros
+        - type checker
+        - MIR / ownership
+        - codegen
+        - CLI
+        - LSP / playground
+        - documentation
+        - other
