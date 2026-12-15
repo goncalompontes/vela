@@ -13,6 +13,7 @@ All notable changes to Vela are documented here. The format follows [Keep a Chan
 - `velac check`, `tokens`, `shrub`, `ast`, `mir`, `build`, `run`, and `playground` commands.
 - Nord-themed local playground with syntax highlighting, AST/Shrubbery trees, diagnostics, and MIR JSON.
 - `vela-lsp` diagnostics, semantic tokens, hover, definitions, symbols, and completions.
+- Typed hover, inferred-type inlay hints, signature help, field/method completion, references, rename, cross-file definitions for file modules, document formatting, and quick-fix code actions in `vela-lsp`.
 
 ### Changed
 

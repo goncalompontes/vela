@@ -1,7 +1,9 @@
 //! Language Server Protocol server for Vela (`vela-lsp`).
 
 mod analysis;
+mod features;
 mod server;
+mod workspace;
 
 #[tokio::main]
 async fn main() {

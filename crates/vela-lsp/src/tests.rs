@@ -34,6 +34,11 @@ fn advertises_inlay_hints_and_typed_hover() {
     let capabilities = server_capabilities();
     assert!(capabilities.inlay_hint_provider.is_some());
     assert!(capabilities.hover_provider.is_some());
+    assert!(capabilities.signature_help_provider.is_some());
+    assert!(capabilities.references_provider.is_some());
+    assert!(capabilities.rename_provider.is_some());
+    assert!(capabilities.document_formatting_provider.is_some());
+    assert!(capabilities.code_action_provider.is_some());
 
     let src = "\
 Point :: data { x: i32, y: i32 }

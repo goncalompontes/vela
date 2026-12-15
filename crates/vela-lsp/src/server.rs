@@ -6,14 +6,18 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
-    CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
-    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability, InitializeParams,
-    InitializeResult, InitializedParams, InlayHint, InlayHintKind, InlayHintLabel,
-    InlayHintOptions, InlayHintParams, InlayHintServerCapabilities, MessageType, OneOf,
-    SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions,
-    SemanticTokensParams, SemanticTokensResult, SemanticTokensServerCapabilities,
-    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
+    CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
+    CodeActionResponse, CompletionOptions, CompletionParams, CompletionResponse,
+    DidChangeTextDocumentParams, DidOpenTextDocumentParams, DocumentFormattingParams,
+    DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
+    Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
+    InitializedParams, InlayHint, InlayHintKind, InlayHintLabel, InlayHintOptions, InlayHintParams,
+    InlayHintServerCapabilities, Location, MessageType, OneOf, PrepareRenameResponse,
+    ReferenceParams, RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions,
+    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Url, WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 use vela_inspect::Analysis;
@@ -22,6 +26,8 @@ use crate::analysis::{
     LEGEND_TYPES, completion_items, definition, diagnostics, document_symbols, hover,
     semantic_tokens,
 };
+use crate::features;
+use crate::workspace;
 
 struct Backend {
     client: Client,
@@ -29,17 +35,20 @@ struct Backend {
 }
 
 impl Backend {
+    async fn analyze(&self, uri: &Url) -> Option<Analysis> {
+        workspace::analyze_document(uri, &self.docs).await
+    }
+
     async fn publish(&self, uri: Url, text: String) {
-        let analysis = Analysis::analyze(&text);
+        self.docs.write().await.insert(uri.clone(), text.clone());
+        let analysis = self
+            .analyze(&uri)
+            .await
+            .unwrap_or_else(|| Analysis::analyze(&text));
         let diagnostics = diagnostics(&analysis);
-        self.docs.write().await.insert(uri.clone(), text);
         self.client
             .publish_diagnostics(uri, diagnostics, None)
             .await;
-    }
-
-    async fn document(&self, uri: &Url) -> Option<String> {
-        self.docs.read().await.get(uri).cloned()
     }
 }
 
@@ -80,10 +89,9 @@ impl LanguageServer for Backend {
         &self,
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
-        let Some(text) = self.document(&params.text_document.uri).await else {
+        let Some(analysis) = self.analyze(&params.text_document.uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
         Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
             result_id: None,
             data: semantic_tokens(&analysis),
@@ -92,10 +100,9 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let position = params.text_document_position_params;
-        let Some(text) = self.document(&position.text_document.uri).await else {
+        let Some(analysis) = self.analyze(&position.text_document.uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
         Ok(hover(&analysis, position.position))
     }
 
@@ -103,25 +110,28 @@ impl LanguageServer for Backend {
         &self,
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
-        let position = params.text_document_position_params;
-        let Some(text) = self.document(&position.text_document.uri).await else {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
+        let Some(analysis) = self.analyze(&uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
-        Ok(
-            definition(&analysis, position.position, &position.text_document.uri)
-                .map(GotoDefinitionResponse::Scalar),
-        )
+        if let Some(location) = features::definition_location(&analysis, &params, &uri) {
+            return Ok(Some(GotoDefinitionResponse::Scalar(location)));
+        }
+        let position = params.text_document_position_params;
+        Ok(definition(&analysis, position.position, &uri).map(GotoDefinitionResponse::Scalar))
     }
 
     async fn document_symbol(
         &self,
         params: DocumentSymbolParams,
     ) -> Result<Option<DocumentSymbolResponse>> {
-        let Some(text) = self.document(&params.text_document.uri).await else {
+        let Some(analysis) = self.analyze(&params.text_document.uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
         Ok(Some(DocumentSymbolResponse::Nested(document_symbols(
             &analysis,
         ))))
@@ -129,10 +139,9 @@ impl LanguageServer for Backend {
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let position = params.text_document_position;
-        let Some(text) = self.document(&position.text_document.uri).await else {
+        let Some(analysis) = self.analyze(&position.text_document.uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
         let items = completion_items(&analysis, position.position);
         if items.is_empty() {
             Ok(None)
@@ -141,11 +150,68 @@ impl LanguageServer for Backend {
         }
     }
 
-    async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
-        let Some(text) = self.document(&params.text_document.uri).await else {
+    async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
+        let Some(analysis) = self.analyze(&uri).await else {
             return Ok(None);
         };
-        let analysis = Analysis::analyze(&text);
+        Ok(features::signature_help(&analysis, &params))
+    }
+
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let Some(analysis) = self.analyze(&uri).await else {
+            return Ok(None);
+        };
+        Ok(features::references(&analysis, &params, &uri))
+    }
+
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let Some(analysis) = self.analyze(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        Ok(features::prepare_rename(&analysis, params.position))
+    }
+
+    async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let Some(analysis) = self.analyze(&uri).await else {
+            return Ok(None);
+        };
+        Ok(features::rename(&analysis, &params, &uri))
+    }
+
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        let Some(analysis) = self.analyze(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        Ok(features::formatting(&analysis, &params))
+    }
+
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = params.text_document.uri.clone();
+        let Some(analysis) = self.analyze(&uri).await else {
+            return Ok(None);
+        };
+        let actions = features::code_actions(&analysis, &uri, &params);
+        if actions.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(actions))
+        }
+    }
+
+    async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+        let Some(analysis) = self.analyze(&params.text_document.uri).await else {
+            return Ok(None);
+        };
         let layout = vela_inspect::SourceLayout::new(&analysis.source);
         let start = layout.offset_utf16(params.range.start.line, params.range.start.character);
         let end = layout.offset_utf16(params.range.end.line, params.range.end.character);
@@ -194,6 +260,22 @@ pub(crate) fn server_capabilities() -> ServerCapabilities {
             trigger_characters: Some(vec![".".to_owned(), ":".to_owned()]),
             ..CompletionOptions::default()
         }),
+        signature_help_provider: Some(SignatureHelpOptions {
+            trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
+            retrigger_characters: Some(vec![",".to_owned()]),
+            work_done_progress_options: Default::default(),
+        }),
+        references_provider: Some(OneOf::Left(true)),
+        rename_provider: Some(OneOf::Right(RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: Default::default(),
+        })),
+        document_formatting_provider: Some(OneOf::Left(true)),
+        code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
+            code_action_kinds: Some(vec![CodeActionKind::QUICKFIX, CodeActionKind::SOURCE]),
+            work_done_progress_options: Default::default(),
+            resolve_provider: None,
+        })),
         inlay_hint_provider: Some(OneOf::Right(InlayHintServerCapabilities::Options(
             InlayHintOptions::default(),
         ))),

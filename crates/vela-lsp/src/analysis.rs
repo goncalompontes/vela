@@ -237,6 +237,8 @@ fn completion_kind(kind: CompletionKind) -> CompletionItemKind {
         CompletionKind::Type => CompletionItemKind::CLASS,
         CompletionKind::Function | CompletionKind::Macro => CompletionItemKind::FUNCTION,
         CompletionKind::Variable => CompletionItemKind::VARIABLE,
+        CompletionKind::Field => CompletionItemKind::FIELD,
+        CompletionKind::Method => CompletionItemKind::METHOD,
     }
 }
 

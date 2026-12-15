@@ -166,12 +166,29 @@ semantic tokens, hover, and navigation stay consistent with the playground:
   fields, trait members, macro declarations, and builtin types, plus inferred
   types from the checked program.
 - **Inlay hints** for inferred binding types on unannotated bindings.
+- **Signature help** with active-parameter tracking using checked call sites.
 - **Go to definition** for variables, bindings, functions, types, macros, and
-  fields/members.
+  fields/members, including symbols imported from file modules in the current
+  workspace directory.
+- **Find references and rename** for local bindings and same-project symbols,
+  including file-module declarations.
 - **Document symbols** for functions, data types (with fields/variants),
   traits (with members), aliases, macros, and comptime declarations.
-- **Completion** for keywords, builtin types, declarations, and bindings
-  (filtered by the identifier prefix at the cursor).
+- **Completion** for keywords, builtin types, declarations, bindings, and
+  typed field/method members after `.` (filtered by the identifier prefix).
+- **Formatting** for whole documents (conservative whitespace/tab/blank-line
+  normalization).
+- **Code actions** for formatting and a quick fix that inserts a wildcard arm
+  for non-exhaustive matches.
+
+### Current LSP limitations
+
+- Cross-file resolution loads `.vl` files from the directory tree containing the
+  open file (and open editor buffers); there is no workspace configuration yet.
+- References/rename for top-level names match by symbol name across files, which
+  can over-approximate same-named declarations in unrelated modules.
+- Formatting is intentionally conservative and does not yet reflow expressions
+  or normalize operator spacing.
 
 Rebuild the server for editor extensions with:
 
