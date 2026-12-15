@@ -34,8 +34,8 @@ pub fn check(body: &mut MirBody, checked: &CheckedProgram, diags: &mut DiagSink)
     let uses = collect_uses(body, checked, &entries, &call_origins);
     body.constraints = uses.constraints.clone();
     let live_in = liveness(body, &uses);
-    for index in 0..body.blocks.len() {
-        if entries[index].is_none() {
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.is_none() {
             continue;
         }
         let block = &body.blocks[index];
@@ -51,8 +51,8 @@ pub fn check(body: &mut MirBody, checked: &CheckedProgram, diags: &mut DiagSink)
             let active = filter_created(body, &closed, &loan_creations, index, stmt_index);
             conflicts::check_statement(body, statement, &active, checked, diags);
         }
-        let live = close_live(body, &live, &uses.constraints);
-        conflicts::check_return(body, &block.terminator, &live, checked, diags);
+        let return_live = close_live(body, &uses.terminators[index], &uses.constraints);
+        conflicts::check_return(body, &block.terminator, &return_live, checked, diags);
     }
 }
 
