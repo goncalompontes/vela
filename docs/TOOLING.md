@@ -23,6 +23,8 @@ cargo run -p velac -- ast --dot program.vl | dot -Tsvg > ast.svg
 cargo run -p velac -- mir program.vl               # MIR CFG, loans, origins
 cargo run -p velac -- mir --json program.vl
 cargo run -p velac -- mir --dot program.vl | dot -Tsvg > mir.svg
+cargo run -p velac -- build program.vl -o app     # emit C11 and invoke cc
+cargo run -p velac -- run program.vl              # build and execute
 ```
 
 `velac program.vl` is shorthand for `velac check program.vl`.
@@ -40,6 +42,10 @@ statements/terminators, and the loans, origins, and subset constraints computed
 by the borrow checker. MIR diagnostics (initialization, moves, drops, `@linear`,
 `!Move`, and borrow conflicts) appear alongside lexer/parser/type diagnostics in
 `velac check`, the LSP, and the playground.
+
+`build` currently emits C11 from MIR and invokes the system `cc`; `run` compiles
+to a temporary executable and forwards the process exit code. The QBE backend is
+planned behind the same `Backend` trait.
 
 ## Interactive Playground
 

@@ -29,7 +29,8 @@ Source (.vl)
 [6. vela-mir]         Monomorphization -> CFG MIR -> init/move/drop, loans/origins,
   │                   Polonius-style alias checking, !Move and @linear checks
   ▼
-[7. vela-codegen]     Backend trait -> QBE IR -> Native binary (via qbe + cc)
+[7. vela-codegen]     Backend trait -> C11 bootstrap backend -> system cc
+  │                   (QBE IR backend planned behind the same boundary)
 ```
 
 ---
@@ -65,7 +66,7 @@ Source (.vl)
 | `vela-ast` | `Phase`-parameterized AST (`ExprF`, `PatF`, `TypeExprF`) |
 | `vela-types` | Program/Module tree, path resolution, bidirectional type checker, row/tagged-union unification and refinement, reference modes, trait impl checks (Tier 2 staging planned) |
 | `vela-mir` | Monomorphization, CFG MIR with typed places/projections, init/move/drop and `@linear` analysis, loans/origins and Polonius-style borrow checking, text/JSON/DOT dumps |
-| `vela-codegen` | Backend trait + QBE IR emitter |
+| `vela-codegen` | Backend trait + C11 bootstrap emitter (QBE backend planned) |
 | `vela-inspect` | Front-end analysis pipeline (tokens/Shrubbery/AST + typed diagnostics + MIR) with text, JSON, and DOT renderers |
 | `vela-lsp` | Language Server Protocol binary (`tower-lsp`) |
 | `velac` | Compiler driver CLI, dump subcommands, and local AST playground |

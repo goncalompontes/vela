@@ -39,7 +39,8 @@ This document outlines the Rust crates and architectural choices used to build `
 
 | Phase | Choice | Why |
 | --- | --- | --- |
-| **v0.1 Primary Backend** | **QBE IR** (`qbe` + system `cc`) | Zero Rust backend dependencies, tiny SSA IR (~300–500 LOC to emit), targets x86-64 and AArch64 cleanly. |
+| **v0.1 Bootstrap Backend** | **C11** emitted from MIR + system `cc` | Keeps the pipeline end-to-end runnable without a QBE install while the backend boundary stabilizes. |
+| **Primary Backend (planned)** | **QBE IR** (`qbe` + system `cc`) | Zero Rust backend dependencies, tiny SSA IR, targets x86-64 and AArch64. The `qbe` crate only builds IL text, so the native `qbe` executable remains required. |
 | **v0.2+ Custom / Release Backend** | **Custom Native Backend** (or LLVM) | Replace QBE with a custom native x86-64/AArch64 emitter (or LLVM) once the frontend, row unifier, and Polonius MIR are mature. |
 
 ---
