@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use vela_ast::ExprId;
 use vela_base::{Diag, Span, Symbol};
 use vela_types::types::TypeId;
-use vela_types::{CheckedProgram, DefId, ParamId, Row};
+use vela_types::{CheckedProgram, DefId, ModuleId, ParamId, Row};
 
 use crate::{BasicBlock, LoanId, LocalId, MonoId, OriginId, Place};
 
@@ -14,6 +15,11 @@ pub enum CalleeRef {
     Method {
         impl_index: usize,
         method_index: usize,
+    },
+    Lambda {
+        unit: usize,
+        module: ModuleId,
+        expr: ExprId,
     },
 }
 

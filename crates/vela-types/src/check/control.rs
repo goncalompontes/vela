@@ -17,30 +17,30 @@ impl TypeChecker<'_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         self.push_scope();
-        let mut last_expr: Option<TypeId> = None;
+        let mut diverged = false;
         for stmt in stmts {
             match stmt.clone() {
                 Stmt::Expr { expr, .. } => {
                     let ty = self.check_expr(expr, None);
-                    last_expr = Some(ty);
+                    if self.is_never(ty) {
+                        diverged = true;
+                        break;
+                    }
                 }
                 other => {
-                    let _ = self.check_stmt(&other);
-                    last_expr = None;
+                    if self.check_stmt_outcome(&other).diverged {
+                        diverged = true;
+                        break;
+                    }
                 }
             }
         }
-        let ty = if let Some(tail) = tail {
+        let ty = if diverged {
+            self.store.never
+        } else if let Some(tail) = tail {
             self.check_expr(tail, expected)
         } else {
-            let diverges = last_expr.is_some_and(|ty| {
-                matches!(self.store.kind(self.store.resolve_var(ty)), TypeKind::Never)
-            });
-            if diverges {
-                self.store.never
-            } else {
-                self.store.unit
-            }
+            self.store.unit
         };
         self.pop_scope();
         ty
@@ -54,22 +54,34 @@ impl TypeChecker<'_> {
         span: Span,
         expected: Option<TypeId>,
     ) -> TypeId {
-        let _ = self.check_expr(cond, Some(self.store.bool_ty));
+        let _ = span;
+        let cond_ty = self.check_expr(cond, Some(self.store.bool_ty));
         let base_flow = self.flow.clone();
         let then_ty = self.check_expr(then_branch, expected);
         let then_flow = self.flow.clone();
-        self.flow = base_flow;
-        let else_ty = if let Some(else_branch) = else_branch {
-            self.check_expr(else_branch, expected)
+        self.flow = base_flow.clone();
+        let (else_ty, else_flow) = if let Some(else_branch) = else_branch {
+            let ty = self.check_expr(else_branch, expected);
+            (ty, self.flow.clone())
         } else {
-            self.store.unit
+            (self.store.unit, base_flow.clone())
         };
-        let else_flow = self.flow.clone();
-        self.flow = self.join_flows(&[then_flow, else_flow]);
-        if let Some(else_branch) = else_branch {
-            let _ = else_branch;
+        if self.is_never(cond_ty) {
+            self.flow = base_flow;
+            return self.store.never;
         }
-        let _ = span;
+        let mut flows = Vec::new();
+        if !self.is_never(then_ty) {
+            flows.push(then_flow);
+        }
+        if !self.is_never(else_ty) {
+            flows.push(else_flow);
+        }
+        self.flow = if flows.is_empty() {
+            base_flow
+        } else {
+            self.join_flows(&flows)
+        };
         self.store
             .join(then_ty, else_ty)
             .unwrap_or(self.store.error)
@@ -83,13 +95,21 @@ impl TypeChecker<'_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let scrutinee_ty = self.check_expr(scrutinee, None);
+        if self.is_never(scrutinee_ty) {
+            return self.store.never;
+        }
         let base_flow = self.flow.clone();
         let scrutinee_place = self.resolve_place(scrutinee);
         let (match_ty, view) = self.match_view(scrutinee, scrutinee_ty);
         let enum_info = self.enum_view_info(match_ty);
+        let structural_info = self.structural_view_info(match_ty);
         let mut remaining: BTreeSet<vela_base::Symbol> = enum_info
             .as_ref()
             .map_or_else(BTreeSet::new, |(_, _, tags)| tags.clone());
+        if let Some((labels, _)) = &structural_info {
+            remaining = labels.clone();
+        }
+        let mut structural_open = structural_info.as_ref().is_some_and(|(_, closed)| !*closed);
         let mut catch_all = false;
         let mut arm_flows = Vec::new();
         let mut arm_types = Vec::new();
@@ -124,22 +144,53 @@ impl TypeChecker<'_> {
                 }
                 remaining.remove(variant);
             }
+            if let Some(label) = result.matched_label {
+                remaining.remove(&label);
+            }
             if result.catch_all {
                 catch_all = true;
                 remaining.clear();
+                structural_open = false;
             }
             let body_ty = self.check_expr(arm.body, expected);
+            if !self.is_never(body_ty) {
+                arm_flows.push(self.flow.clone());
+            }
             arm_types.push(body_ty);
-            arm_flows.push(self.flow.clone());
             self.pop_scope();
         }
-        self.report_non_exhaustive(span, &enum_info, &remaining, catch_all);
+        if enum_info.is_some() {
+            self.report_non_exhaustive(span, &enum_info, &remaining, catch_all);
+        } else if structural_info.is_some() {
+            self.report_structural_non_exhaustive(span, &remaining, structural_open, catch_all);
+        }
         self.flow = if arm_flows.is_empty() {
             base_flow
         } else {
             self.join_flows(&arm_flows)
         };
         self.join_arm_types(span, &arm_types)
+    }
+
+    fn report_structural_non_exhaustive(
+        &mut self,
+        span: Span,
+        remaining: &BTreeSet<vela_base::Symbol>,
+        structural_open: bool,
+        catch_all: bool,
+    ) {
+        if catch_all || (remaining.is_empty() && !structural_open) {
+            return;
+        }
+        let missing = remaining
+            .iter()
+            .map(|symbol| self.program.interner.resolve(*symbol))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.error_at(
+            span,
+            format!("non-exhaustive match on structural variant: missing {missing}"),
+        );
     }
 
     fn report_non_exhaustive(
@@ -169,7 +220,7 @@ impl TypeChecker<'_> {
 
     fn join_arm_types(&mut self, span: Span, arm_types: &[TypeId]) -> TypeId {
         let Some((&first, rest)) = arm_types.split_first() else {
-            return self.store.unit;
+            return self.store.never;
         };
         let mut result = first;
         for &ty in rest {
@@ -207,6 +258,16 @@ impl TypeChecker<'_> {
             }
         }
         (ty, None)
+    }
+
+    fn structural_view_info(&self, ty: TypeId) -> Option<(BTreeSet<vela_base::Symbol>, bool)> {
+        let ty = self.store.resolve_var(ty);
+        let TypeKind::Variant(row) = self.store.kind(ty).clone() else {
+            return None;
+        };
+        let row = self.store.normalize_row(&row).ok()?;
+        let closed = matches!(row.tail, crate::types::RowTail::Closed);
+        Some((row.fields.keys().copied().collect(), closed))
     }
 
     fn enum_view_info(

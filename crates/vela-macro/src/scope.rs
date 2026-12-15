@@ -61,6 +61,7 @@ pub enum BindingSpace {
     Expr,
     Pat,
     Type,
+    Item,
 }
 
 impl BindingSpace {
@@ -69,6 +70,7 @@ impl BindingSpace {
             Self::Expr => "expr",
             Self::Pat => "pat",
             Self::Type => "type",
+            Self::Item => "item",
         }
     }
 
@@ -77,6 +79,7 @@ impl BindingSpace {
             "expr" => Some(Self::Expr),
             "pat" => Some(Self::Pat),
             "type" => Some(Self::Type),
+            "item" => Some(Self::Item),
             _ => None,
         }
     }

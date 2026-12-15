@@ -178,6 +178,7 @@ impl Highlighter<'_> {
             | ExprKind::Unary { .. }
             | ExprKind::Binary { .. }
             | ExprKind::Borrow { .. }
+            | ExprKind::Cast { .. }
             | ExprKind::Assign { .. } => self.walk_expr_ops(&kind, depth),
             ExprKind::Block { .. }
             | ExprKind::If { .. }
@@ -244,6 +245,10 @@ impl Highlighter<'_> {
             ExprKind::Binary { lhs, rhs, .. } => {
                 self.walk_expr(*lhs, depth + 1);
                 self.walk_expr(*rhs, depth + 1);
+            }
+            ExprKind::Cast { operand, ty, .. } => {
+                self.walk_expr(*operand, depth + 1);
+                self.walk_ty(*ty, depth + 1);
             }
             ExprKind::Assign { target, value, .. } => {
                 self.walk_expr(*target, depth + 1);

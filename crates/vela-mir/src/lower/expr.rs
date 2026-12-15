@@ -7,7 +7,7 @@ use vela_types::types::TypeId;
 
 use super::body::Lowerer;
 use crate::facts::TypeFacts;
-use crate::{Aggregate, Constant, Operand, Place, Rvalue, StatementKind};
+use crate::{Aggregate, CalleeRef, Constant, Operand, Place, Rvalue, StatementKind};
 
 impl Lowerer<'_> {
     pub fn lower_expr(&mut self, id: ExprId) -> Operand {
@@ -28,12 +28,9 @@ impl Lowerer<'_> {
             | ExprKind::Unary {
                 op: UnOp::Deref, ..
             } => self.lower_place_value(id, span),
-            ExprKind::Unary { op, operand, .. } => {
-                let ty = self.expr_ty(id);
-                let value = self.lower_expr(operand);
-                self.temp_rvalue(Rvalue::Unary { op, operand: value }, ty, span)
-            }
+            ExprKind::Unary { op, operand, .. } => self.lower_unary(id, op, operand, span),
             ExprKind::Binary { op, lhs, rhs, .. } => self.lower_binary(id, op, lhs, rhs, span),
+            ExprKind::Cast { operand, .. } => self.lower_cast(id, operand, span),
             ExprKind::Borrow {
                 mutable, operand, ..
             } => self.lower_borrow(id, mutable, operand, span),
@@ -43,7 +40,7 @@ impl Lowerer<'_> {
                 self.lower_assign(target, op, value, span);
                 self.unit_operand()
             }
-            ExprKind::Block { stmts, tail, .. } => self.lower_block(&stmts, tail, span),
+            ExprKind::Block { stmts, tail, .. } => self.lower_block(id, &stmts, tail, span),
             ExprKind::If {
                 cond,
                 then_branch,
@@ -66,29 +63,43 @@ impl Lowerer<'_> {
                 self.lower_while(cond, body, span);
                 self.unit_operand()
             }
-            ExprKind::Loop { body, .. } => {
-                self.lower_loop(body, span);
-                self.unit_operand()
-            }
+            ExprKind::Loop { body, .. } => self.lower_loop(id, body, span),
             ExprKind::For {
                 pat, iter, body, ..
             } => {
                 self.lower_for(pat, iter, body, span);
                 self.unit_operand()
             }
-            ExprKind::Break { .. } => {
-                self.lower_break(span);
+            ExprKind::Break { value, span: bspan } => {
+                self.lower_break(value.as_ref().copied(), bspan);
                 self.unit_operand()
             }
             ExprKind::Continue { .. } => {
                 self.lower_continue(span);
                 self.unit_operand()
             }
-            ExprKind::Lambda { span: lspan, .. } => {
-                self.error(lspan, "lambdas are not yet supported in MIR");
-                self.unit_operand()
-            }
+            ExprKind::Lambda { .. } => self.lower_lambda(id, span),
         }
+    }
+
+    fn lower_unary(&mut self, id: ExprId, op: UnOp, operand: ExprId, span: Span) -> Operand {
+        let ty = self.expr_ty(id);
+        let operand_ty = self.expr_ty(operand);
+        let value = self.lower_expr(operand);
+        if self.is_never(operand_ty) {
+            return self.unit_operand();
+        }
+        self.temp_rvalue(Rvalue::Unary { op, operand: value }, ty, span)
+    }
+
+    fn lower_cast(&mut self, id: ExprId, operand: ExprId, span: Span) -> Operand {
+        let ty = self.expr_ty(id);
+        let operand_ty = self.expr_ty(operand);
+        let value = self.lower_expr(operand);
+        if self.is_never(operand_ty) {
+            return self.unit_operand();
+        }
+        self.temp_rvalue(Rvalue::Cast { operand: value }, ty, span)
     }
 
     pub fn lower_to_place(&mut self, id: ExprId, place: Place) {
@@ -102,15 +113,25 @@ impl Lowerer<'_> {
         self.emit_assign(place, Rvalue::Use(value), span);
     }
 
-    pub fn lower_stmt(&mut self, stmt: &Stmt<ExprId>) {
+    pub fn lower_stmt(&mut self, stmt: &Stmt<ExprId>) -> bool {
         match stmt {
             Stmt::Bind {
                 pat, value, span, ..
-            } => self.lower_bind(*pat, *value, *span),
-            Stmt::Expr { expr, .. } => {
-                let _ = self.lower_expr(*expr);
+            } => {
+                let ty = self.expr_ty(*value);
+                if self.is_never(ty) {
+                    let _ = self.lower_expr(*value);
+                    return true;
+                }
+                self.lower_bind(*pat, *value, *span);
+                false
             }
-            Stmt::Item { .. } => {}
+            Stmt::Expr { expr, .. } => {
+                let ty = self.expr_ty(*expr);
+                let _ = self.lower_expr(*expr);
+                self.is_never(ty)
+            }
+            Stmt::Item { .. } => false,
         }
     }
 
@@ -181,6 +202,41 @@ impl Lowerer<'_> {
         })
     }
 
+    fn lower_lambda(&mut self, id: ExprId, span: Span) -> Operand {
+        let mut types: Vec<_> = self
+            .subst
+            .types
+            .iter()
+            .map(|(&param, &ty)| (param, ty))
+            .collect();
+        types.sort_by_key(|(param, _)| *param);
+        let mut rows: Vec<_> = self
+            .subst
+            .rows
+            .iter()
+            .map(|(&param, row)| (param, row.clone()))
+            .collect();
+        rows.sort_by_key(|(param, _)| *param);
+        let key = crate::MonoKey {
+            callee: CalleeRef::Lambda {
+                unit: self.unit,
+                module: self.module,
+                expr: id,
+            },
+            types,
+            rows,
+        };
+        if !self.discovered.contains(&key) {
+            self.discovered.push(key.clone());
+        }
+        let ty = self.expr_ty(id);
+        self.temp_rvalue(
+            Rvalue::Use(Operand::Constant(Constant::FnRef { key, ty })),
+            ty,
+            span,
+        )
+    }
+
     fn lower_ident(&mut self, id: ExprId, name: Symbol, span: Span) -> Operand {
         if let Some(local) = self.lookup_local(name) {
             let ty = self
@@ -193,13 +249,18 @@ impl Lowerer<'_> {
         if self.checked.values.contains_key(&(self.unit, id)) {
             return self.lower_path(id, span);
         }
-        self.error(
-            span,
-            format!(
-                "module-level value `{}` is not yet supported in MIR",
-                self.checked.program.interner.resolve(name)
-            ),
-        );
+        let text = self.checked.program.interner.resolve(name);
+        if matches!(self.body.key.callee, CalleeRef::Lambda { .. }) {
+            self.error(
+                span,
+                format!("captured variable `{text}` is not supported in lambdas yet"),
+            );
+        } else {
+            self.error(
+                span,
+                format!("module-level value `{text}` is not yet supported in MIR"),
+            );
+        }
         self.unit_operand()
     }
 
@@ -225,9 +286,30 @@ impl Lowerer<'_> {
                 };
                 self.temp_rvalue(Rvalue::Aggregate(aggregate), ty, span)
             }
+            Some(ValueTarget::StructuralVariant { variant_index, tag }) => {
+                let ty = self.expr_ty(id);
+                let aggregate = Aggregate::Variant {
+                    enum_def: vela_types::DefId(0),
+                    variant_index,
+                    tag,
+                    enum_args: Vec::new(),
+                    payload: Vec::new(),
+                };
+                self.temp_rvalue(Rvalue::Aggregate(aggregate), ty, span)
+            }
             Some(ValueTarget::Function { .. }) => {
-                self.error(span, "function values are not yet supported in MIR");
-                self.unit_operand()
+                let Some(ValueTarget::Function { def, subst }) =
+                    self.checked.values.get(&(self.unit, id)).cloned()
+                else {
+                    unreachable!();
+                };
+                let key = self.make_key(CalleeRef::Function(def), &subst);
+                let ty = self.expr_ty(id);
+                self.temp_rvalue(
+                    Rvalue::Use(Operand::Constant(Constant::FnRef { key, ty })),
+                    ty,
+                    span,
+                )
             }
             None => {
                 self.error(span, "unresolved value path in MIR");

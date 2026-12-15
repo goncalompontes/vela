@@ -10,6 +10,7 @@ use crate::render;
 
 mod expr;
 mod expr_data;
+mod expr_ops;
 
 use expr::expr_node;
 

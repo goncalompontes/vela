@@ -2,10 +2,12 @@
 
 mod body;
 mod call;
+mod call_trait;
 mod control;
 mod expr;
 mod expr_data;
 mod expr_ops;
+mod loops;
 mod pattern;
 mod place;
 mod subst;

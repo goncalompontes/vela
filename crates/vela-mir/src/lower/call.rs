@@ -11,11 +11,11 @@ use crate::{
     Aggregate, Callee, CalleeRef, MonoKey, Operand, Place, Projection, Rvalue, Terminator,
 };
 
-struct MethodCall<'a> {
-    id: ExprId,
-    callee: ExprId,
-    args: &'a [ExprId],
-    span: Span,
+pub(super) struct MethodCall<'a> {
+    pub(super) id: ExprId,
+    pub(super) callee: ExprId,
+    pub(super) args: &'a [ExprId],
+    pub(super) span: Span,
 }
 
 struct VariantCall<'a> {
@@ -55,24 +55,30 @@ impl Lowerer<'_> {
                 args,
                 span,
             }),
+            CallTarget::StructuralVariant { variant_index, tag } => {
+                self.lower_structural_variant_call(id, variant_index, tag, args, span)
+            }
+            CallTarget::TraitMethod {
+                trait_def,
+                method_name,
+            } => self.lower_trait_method_call(
+                MethodCall {
+                    id,
+                    callee: callee_id,
+                    args,
+                    span,
+                },
+                trait_def,
+                method_name,
+                &info,
+            ),
             CallTarget::Builtin(builtin) => {
                 let args = self.lower_args(args, &info.params, span);
                 self.finish_call(id, Callee::Builtin(builtin), args, span, builtin)
             }
             CallTarget::Function { def, subst } => {
                 let key = self.make_key(CalleeRef::Function(def), &subst);
-                let args = self.lower_args(args, &info.params, span);
-                let temp_ty = self.expr_ty(id);
-                let temp = self.new_temp(temp_ty, span);
-                self.emit_assign(
-                    Place::local(temp),
-                    Rvalue::Call {
-                        callee: Callee::Mono(key),
-                        args,
-                    },
-                    span,
-                );
-                self.operand_for_local(temp, temp_ty)
+                self.lower_direct_call(id, key, args, &info.params, span)
             }
             CallTarget::Method {
                 impl_index,
@@ -105,7 +111,7 @@ impl Lowerer<'_> {
         }
     }
 
-    fn lower_method_call(
+    pub(super) fn lower_method_call(
         &mut self,
         call: MethodCall<'_>,
         key: &MonoKey,
@@ -141,6 +147,28 @@ impl Lowerer<'_> {
                 args: operands,
             },
             call.span,
+        );
+        self.operand_for_local(temp, temp_ty)
+    }
+
+    fn lower_direct_call(
+        &mut self,
+        id: ExprId,
+        key: MonoKey,
+        args: &[ExprId],
+        params: &[TypeId],
+        span: Span,
+    ) -> Operand {
+        let args = self.lower_args(args, params, span);
+        let temp_ty = self.expr_ty(id);
+        let temp = self.new_temp(temp_ty, span);
+        self.emit_assign(
+            Place::local(temp),
+            Rvalue::Call {
+                callee: Callee::Mono(key),
+                args,
+            },
+            span,
         );
         self.operand_for_local(temp, temp_ty)
     }
@@ -209,7 +237,7 @@ impl Lowerer<'_> {
             .collect()
     }
 
-    fn lower_call_arg(&mut self, arg: ExprId, param: TypeId, span: Span) -> Operand {
+    pub(super) fn lower_call_arg(&mut self, arg: ExprId, param: TypeId, span: Span) -> Operand {
         let param = self.resolve_ty(param);
         let resolved = self.checked.types.resolve_var(param);
         let ref_kind = match self.checked.types.kind(resolved).clone() {
@@ -217,7 +245,7 @@ impl Lowerer<'_> {
             _ => None,
         };
         let Some((kind, inner)) = ref_kind else {
-            return self.lower_expr(arg);
+            return self.lower_value_arg(arg, param, span);
         };
         let arg_kind = self.checked.program.units[self.unit]
             .unit
@@ -278,7 +306,26 @@ impl Lowerer<'_> {
         self.operand_for_local(temp, param)
     }
 
-    fn make_key(&mut self, callee: CalleeRef, subst: &Subst) -> MonoKey {
+    fn lower_value_arg(&mut self, arg: ExprId, param: TypeId, span: Span) -> Operand {
+        let value = self.lower_expr(arg);
+        let arg_ty = self.expr_ty(arg);
+        let arg_resolved = self.checked.types.resolve_var(arg_ty);
+        let param_resolved = self.checked.types.resolve_var(param);
+        let both_variants = matches!(self.checked.types.kind(arg_resolved), TypeKind::Variant(_))
+            && matches!(
+                self.checked.types.kind(param_resolved),
+                TypeKind::Variant(_)
+            );
+        if both_variants && arg_resolved != param_resolved {
+            let temp_ty = self.resolve_ty(param);
+            let temp = self.new_temp(temp_ty, span);
+            self.emit_assign(Place::local(temp), Rvalue::Use(value), span);
+            return self.operand_for_local(temp, temp_ty);
+        }
+        value
+    }
+
+    pub(super) fn make_key(&mut self, callee: CalleeRef, subst: &Subst) -> MonoKey {
         let resolved = ResolvedSubst::compose(self.checked, subst, &self.subst);
         let key = MonoKey {
             callee,

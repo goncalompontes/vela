@@ -1,261 +1,239 @@
-pub abs_i32 :: fn(x: i32) -> i32 => if x < 0 { -x } else { x }
-
-pub min_i32 :: fn(a: i32, b: i32) -> i32 => if a < b { a } else { b }
-
-pub max_i32 :: fn(a: i32, b: i32) -> i32 => if a > b { a } else { b }
-
-pub clamp_i32 :: fn(x: i32, lo: i32, hi: i32) -> i32 => if x < lo { lo } else { if x > hi { hi } else { x } }
-
-pub sign_i32 :: fn(x: i32) -> i32 => if x < 0 { -1 } else { if x > 0 { 1 } else { 0 } }
-
-pub gcd :: fn(a: i32, b: i32) -> i32 {
-    mut x := abs_i32(a)
-    mut y := abs_i32(b)
-    while y != 0 {
-        t := x % y
-        x = y
-        y = t
-    }
-    return x
+m :: macro item ($name: ident, $params: paren, $ret: type, $body: brace) {
+    pub $name :: fn $params -> $ret $body
 }
 
-pub lcm :: fn(a: i32, b: i32) -> i32 {
-    if a == 0 || b == 0 {
-        return 0
-    }
-    return abs_i32((a / gcd(a, b)) * b)
-}
-
-pub pow_i32 :: fn(base: i32, exp: i32) -> i32 {
-    mut result := 1
-    mut b := base
-    mut e := exp
-    while e > 0 {
-        if e % 2 == 1 {
-            result = result * b
+impl i32 {
+    m(abs, (self: i32), i32, {
+        if self < 0 { return -self }
+        return self
+    })
+    m(min, (self: i32, other: i32), i32, {
+        if self < other { return self }
+        return other
+    })
+    m(max, (self: i32, other: i32), i32, {
+        if self > other { return self }
+        return other
+    })
+    m(clamp, (self: i32, lo: i32, hi: i32), i32, {
+        if self < lo { return lo }
+        if self > hi { return hi }
+        return self
+    })
+    m(gcd, (self: i32, other: i32), i32, {
+        mut x := self.abs()
+        mut y := other.abs()
+        while y != 0 {
+            t := x % y
+            x = y
+            y = t
         }
-        b = b * b
-        e = e / 2
-    }
-    return result
-}
-
-pub is_even :: fn(n: i32) -> bool => n % 2 == 0
-
-pub is_odd :: fn(n: i32) -> bool => n % 2 != 0
-
-pub is_prime :: fn(n: i32) -> bool {
-    if n < 2 {
-        return false
-    }
-    if n == 2 {
+        return x
+    })
+    m(lcm, (self: i32, other: i32), i32, {
+        if self == 0 || other == 0 { return 0 }
+        return (self / self.gcd(other) * other).abs()
+    })
+    m(pow, (self: i32, exp: i32), i32, {
+        mut result := 1
+        mut b := self
+        mut e := exp
+        while e > 0 {
+            if e % 2 == 1 { result = result * b }
+            b = b * b
+            e = e / 2
+        }
+        return result
+    })
+    m(is_even, (self: i32), bool, {
+        return self % 2 == 0
+    })
+    m(is_odd, (self: i32), bool, {
+        return self % 2 != 0
+    })
+    m(is_prime, (self: i32), bool, {
+        if self < 2 { return false }
+        if self == 2 { return true }
+        if self % 2 == 0 { return false }
+        mut d := 3
+        while d * d <= self {
+            if self % d == 0 { return false }
+            d += 2
+        }
         return true
-    }
-    if n % 2 == 0 {
-        return false
-    }
-    mut d := 3
-    while d * d <= n {
-        if n % d == 0 {
-            return false
+    })
+    m(is_power_of_two, (self: i32), bool, {
+        if self <= 0 { return false }
+        mut value := self
+        while value % 2 == 0 { value = value / 2 }
+        return value == 1
+    })
+    m(next_power_of_two, (self: i32), i32, {
+        if self <= 1 { return 1 }
+        mut value := 1
+        while value < self { value = value * 2 }
+        return value
+    })
+    m(div_floor, (self: i32, divisor: i32), i32, {
+        q := self / divisor
+        r := self % divisor
+        if r != 0 && ((r < 0) != (divisor < 0)) { return q - 1 }
+        return q
+    })
+    m(div_ceil, (self: i32, divisor: i32), i32, {
+        q := self / divisor
+        r := self % divisor
+        if r != 0 && ((r < 0) == (divisor < 0)) { return q + 1 }
+        return q
+    })
+    m(digit_sum, (self: i32), i32, {
+        mut value := self
+        if value < 0 { value = -value }
+        mut total := 0
+        while value > 0 {
+            total += value % 10
+            value = value / 10
         }
-        d += 2
-    }
-    return true
-}
-
-pub factorial_i64 :: fn(n: i64) -> i64 {
-    mut result: i64 = 1
-    mut i: i64 = 2
-    while i <= n {
-        result = result * i
-        i += 1
-    }
-    return result
-}
-
-pub fib_i64 :: fn(n: i32) -> i64 {
-    mut a: i64 = 0
-    mut b: i64 = 1
-    mut i := 0
-    while i < n {
-        next := a + b
-        a = b
-        b = next
-        i += 1
-    }
-    return a
-}
-
-pub abs_f64 :: fn(x: f64) -> f64 => if x < 0.0 { -x } else { x }
-
-pub min_f64 :: fn(a: f64, b: f64) -> f64 => if a < b { a } else { b }
-
-pub max_f64 :: fn(a: f64, b: f64) -> f64 => if a > b { a } else { b }
-
-pub clamp_f64 :: fn(x: f64, lo: f64, hi: f64) -> f64 => if x < lo { lo } else { if x > hi { hi } else { x } }
-
-pub lerp_f64 :: fn(a: f64, b: f64, t: f64) -> f64 => a + (b - a) * t
-
-pub pow_f64 :: fn(base: f64, exp: i32) -> f64 {
-    mut result := 1.0
-    mut b := base
-    mut e := exp
-    if e < 0 {
-        b = 1.0 / b
-        e = -e
-    }
-    while e > 0 {
-        if e % 2 == 1 {
-            result = result * b
+        return total
+    })
+    m(reverse_digits, (self: i32), i32, {
+        mut value := self
+        mut reversed := 0
+        while value != 0 {
+            reversed = reversed * 10 + value % 10
+            value = value / 10
         }
-        b = b * b
-        e = e / 2
-    }
-    return result
-}
-
-pub sqrt_f64 :: fn(x: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0
-    }
-    mut guess := x
-    mut i := 0
-    while i < 32 {
-        guess = 0.5 * (guess + x / guess)
-        i += 1
-    }
-    return guess
-}
-
-pub hypot_f64 :: fn(x: f64, y: f64) -> f64 => sqrt_f64(x * x + y * y)
-
-pub div_floor :: fn(a: i32, b: i32) -> i32 {
-    q := a / b
-    r := a % b
-    if r != 0 && ((r < 0) != (b < 0)) {
-        return q - 1
-    }
-    return q
-}
-
-pub div_ceil :: fn(a: i32, b: i32) -> i32 {
-    q := a / b
-    r := a % b
-    if r != 0 && ((r < 0) == (b < 0)) {
-        return q + 1
-    }
-    return q
-}
-
-pub is_power_of_two :: fn(n: i32) -> bool {
-    if n <= 0 {
-        return false
-    }
-    mut value := n
-    while value % 2 == 0 {
-        value = value / 2
-    }
-    return value == 1
-}
-
-pub next_power_of_two :: fn(n: i32) -> i32 {
-    if n <= 1 {
-        return 1
-    }
-    mut value := 1
-    while value < n {
-        value = value * 2
-    }
-    return value
-}
-
-pub digit_sum :: fn(n: i32) -> i32 {
-    mut value := n
-    if value < 0 {
-        value = -value
-    }
-    mut total := 0
-    while value > 0 {
-        total += value % 10
-        value = value / 10
-    }
-    return total
-}
-
-pub reverse_digits :: fn(n: i32) -> i32 {
-    mut value := n
-    mut reversed := 0
-    while value != 0 {
-        reversed = reversed * 10 + value % 10
-        value = value / 10
-    }
-    return reversed
-}
-
-pub pow_mod :: fn(base: i64, exponent: i64, modulus: i64) -> i64 {
-    if modulus <= 0 {
-        return 0
-    }
-    mut result: i64 = 1 % modulus
-    mut factor: i64 = base % modulus
-    if factor < 0 {
-        factor += modulus
-    }
-    mut e := exponent
-    while e > 0 {
-        if e % 2 == 1 {
-            result = (result * factor) % modulus
+        return reversed
+    })
+    m(fib, (self: i32), i64, {
+        mut a: i64 = 0
+        mut b: i64 = 1
+        mut i := 0
+        while i < self {
+            next := a + b
+            a = b
+            b = next
+            i += 1
         }
-        factor = (factor * factor) % modulus
-        e = e / 2
-    }
-    return result
+        return a
+    })
 }
 
-pub triangular_i64 :: fn(n: i64) -> i64 => n * (n + 1) / 2
-
-pub choose_i64 :: fn(n: i64, k: i64) -> i64 {
-    if k < 0 || k > n {
-        return 0
-    }
-    mut r := k
-    if r > n - r {
-        r = n - r
-    }
-    mut result: i64 = 1
-    mut i: i64 = 1
-    while i <= r {
-        result = result * (n - r + i) / i
-        i += 1
-    }
-    return result
-}
-
-pub integer_sqrt :: fn(n: i64) -> i64 {
-    if n <= 0 {
-        return 0
-    }
-    mut lo: i64 = 0
-    mut hi: i64 = n
-    if hi > 3037000499 {
-        hi = 3037000499
-    }
-    while lo < hi {
-        mid := lo + (hi - lo + 1) / 2
-        if mid * mid <= n {
-            lo = mid
-        } else {
-            hi = mid - 1
+impl i64 {
+    m(abs, (self: i64), i64, {
+        if self < 0 { return -self }
+        return self
+    })
+    m(min, (self: i64, other: i64), i64, {
+        if self < other { return self }
+        return other
+    })
+    m(max, (self: i64, other: i64), i64, {
+        if self > other { return self }
+        return other
+    })
+    m(clamp, (self: i64, lo: i64, hi: i64), i64, {
+        if self < lo { return lo }
+        if self > hi { return hi }
+        return self
+    })
+    m(triangular, (self: i64), i64, {
+        return self * (self + 1) / 2
+    })
+    m(choose, (self: i64, k: i64), i64, {
+        if k < 0 || k > self { return 0 }
+        mut r := k
+        if r > self - r { r = self - r }
+        mut result: i64 = 1
+        mut i: i64 = 1
+        while i <= r {
+            result = result * (self - r + i) / i
+            i += 1
         }
-    }
-    return lo
+        return result
+    })
+    m(integer_sqrt, (self: i64), i64, {
+        if self <= 0 { return 0 }
+        mut lo: i64 = 0
+        mut hi: i64 = self
+        if hi > 3037000499 { hi = 3037000499 }
+        while lo < hi {
+            mid := lo + (hi - lo + 1) / 2
+            if mid * mid <= self { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    })
+    m(pow_mod, (self: i64, exponent: i64, modulus: i64), i64, {
+        if modulus <= 0 { return 0 }
+        mut result: i64 = 1 % modulus
+        mut factor: i64 = self % modulus
+        if factor < 0 { factor += modulus }
+        mut e := exponent
+        while e > 0 {
+            if e % 2 == 1 { result = (result * factor) % modulus }
+            factor = (factor * factor) % modulus
+            e = e / 2
+        }
+        return result
+    })
+    m(factorial, (self: i64), i64, {
+        mut result: i64 = 1
+        mut i: i64 = 2
+        while i <= self {
+            result = result * i
+            i += 1
+        }
+        return result
+    })
 }
 
-pub abs_i64 :: fn(x: i64) -> i64 => if x < 0 { -x } else { x }
-
-pub min_i64 :: fn(a: i64, b: i64) -> i64 => if a < b { a } else { b }
-
-pub max_i64 :: fn(a: i64, b: i64) -> i64 => if a > b { a } else { b }
-
-pub clamp_i64 :: fn(x: i64, lo: i64, hi: i64) -> i64 => if x < lo { lo } else { if x > hi { hi } else { x } }
+impl f64 {
+    m(abs, (self: f64), f64, {
+        if self < 0.0 { return -self }
+        return self
+    })
+    m(min, (self: f64, other: f64), f64, {
+        if self < other { return self }
+        return other
+    })
+    m(max, (self: f64, other: f64), f64, {
+        if self > other { return self }
+        return other
+    })
+    m(clamp, (self: f64, lo: f64, hi: f64), f64, {
+        if self < lo { return lo }
+        if self > hi { return hi }
+        return self
+    })
+    m(sqrt, (self: f64), f64, {
+        if self <= 0.0 { return 0.0 }
+        mut guess := self
+        mut i := 0
+        while i < 32 {
+            guess = 0.5 * (guess + self / guess)
+            i += 1
+        }
+        return guess
+    })
+    m(hypot, (self: f64, other: f64), f64, {
+        return (self * self + other * other).sqrt()
+    })
+    m(pow, (self: f64, exp: i32), f64, {
+        mut result := 1.0
+        mut b := self
+        mut e := exp
+        if e < 0 {
+            b = 1.0 / b
+            e = -e
+        }
+        while e > 0 {
+            if e % 2 == 1 { result = result * b }
+            b = b * b
+            e = e / 2
+        }
+        return result
+    })
+    m(lerp, (self: f64, other: f64, t: f64), f64, {
+        return self + (other - self) * t
+    })
+}

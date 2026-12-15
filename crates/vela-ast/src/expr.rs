@@ -115,6 +115,11 @@ pub enum ExprKind<A> {
         operand: A,
         span: Span,
     },
+    Cast {
+        operand: A,
+        ty: TypeExprId,
+        span: Span,
+    },
     Assign {
         target: A,
         op: AssignOp,
@@ -179,6 +184,7 @@ pub enum ExprKind<A> {
         span: Span,
     },
     Break {
+        value: Option<A>,
         span: Span,
     },
     Continue {
@@ -199,6 +205,7 @@ impl<A> ExprKind<A> {
             | Self::Unary { span, .. }
             | Self::Binary { span, .. }
             | Self::Borrow { span, .. }
+            | Self::Cast { span, .. }
             | Self::Assign { span, .. }
             | Self::Block { span, .. }
             | Self::If { span, .. }
@@ -212,8 +219,8 @@ impl<A> ExprKind<A> {
             | Self::While { span, .. }
             | Self::Loop { span, .. }
             | Self::For { span, .. }
-            | Self::Break { span }
-            | Self::Continue { span } => *span,
+            | Self::Continue { span }
+            | Self::Break { span, .. } => *span,
         }
     }
 }

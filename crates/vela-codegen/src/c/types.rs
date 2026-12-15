@@ -278,7 +278,7 @@ impl<'a> CTypeCtx<'a> {
         if let Some(name) = self.names_by_key.get(&key) {
             return Ok(name.clone());
         }
-        let name = format!("vela_fn_{}", self.next_id);
+        let name = format!("vela_fnty_{}", self.next_id);
         self.next_id += 1;
         let ret_c = self.ctype_in(ret, subst)?;
         let params_c = params

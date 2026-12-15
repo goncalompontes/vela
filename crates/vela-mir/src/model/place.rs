@@ -85,6 +85,7 @@ impl From<&Projection> for ProjectionKey {
 pub enum Constant {
     Literal { value: Literal, ty: TypeId },
     Unit { ty: TypeId },
+    FnRef { key: MonoKey, ty: TypeId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +98,7 @@ pub enum Operand {
 impl Constant {
     pub fn ty(&self) -> TypeId {
         match self {
-            Self::Literal { ty, .. } | Self::Unit { ty } => *ty,
+            Self::Literal { ty, .. } | Self::Unit { ty } | Self::FnRef { ty, .. } => *ty,
         }
     }
 }
@@ -159,6 +160,9 @@ pub enum Rvalue {
     },
     Unary {
         op: UnOp,
+        operand: Operand,
+    },
+    Cast {
         operand: Operand,
     },
     Aggregate(Aggregate),

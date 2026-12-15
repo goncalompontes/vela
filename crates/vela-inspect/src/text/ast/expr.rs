@@ -36,7 +36,12 @@ impl<'a> AstPrinter<'a> {
                 let path = render::path(self.analysis, path);
                 self.line_fmt(depth, format_args!("e{} Path {path} {span}", id.0));
             }
-            ExprKind::Break { .. } => self.line_fmt(depth, format_args!("e{} Break {span}", id.0)),
+            ExprKind::Break { value, .. } => {
+                self.line_fmt(depth, format_args!("e{} Break {span}", id.0));
+                if let Some(value) = value {
+                    self.slot_expr("value", *value, depth + 1);
+                }
+            }
             ExprKind::Continue { .. } => {
                 self.line_fmt(depth, format_args!("e{} Continue {span}", id.0));
             }
@@ -46,6 +51,7 @@ impl<'a> AstPrinter<'a> {
             | ExprKind::Unary { .. }
             | ExprKind::Binary { .. }
             | ExprKind::Borrow { .. }
+            | ExprKind::Cast { .. }
             | ExprKind::Assign { .. } => self.operator_expr(id, &kind, &span, depth),
             ExprKind::Block { .. }
             | ExprKind::If { .. }
@@ -102,6 +108,11 @@ impl<'a> AstPrinter<'a> {
             } => {
                 let keyword = if *mutable { "&mut" } else { "&" };
                 self.line_fmt(depth, format_args!("e{} Borrow {keyword} {span}", id.0));
+                self.slot_expr("operand", *operand, depth + 1);
+            }
+            ExprKind::Cast { operand, ty, .. } => {
+                let ty = render::ty(self.analysis, *ty, 0);
+                self.line_fmt(depth, format_args!("e{} Cast as {ty} {span}", id.0));
                 self.slot_expr("operand", *operand, depth + 1);
             }
             ExprKind::Assign {

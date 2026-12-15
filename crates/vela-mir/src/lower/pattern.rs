@@ -24,7 +24,7 @@ impl Lowerer<'_> {
             PatKind::Rest { name, .. } => {
                 self.bind_name(pat, name, false, source, view);
             }
-            PatKind::Tuple { elems, span } => {
+            PatKind::Tuple { elems, .. } => {
                 let ty = self.place_type(&source);
                 for (index, &elem) in elems.iter().enumerate() {
                     let Some(elem_ty) = self.tuple_elem_type(ty, index) else {
@@ -35,27 +35,38 @@ impl Lowerer<'_> {
                         .with_projection(Projection::TupleField { index, ty: elem_ty });
                     self.bind_pattern(elem, place, view);
                 }
-                let _ = span;
             }
             PatKind::Record { fields, rest, .. } => {
                 self.bind_record_pattern(pat, &fields, rest, source, view);
             }
-            PatKind::Variant { payload, span, .. } => {
-                let index = self
-                    .checked
-                    .patterns
-                    .get(&(self.unit, pat))
-                    .and_then(|info| info.variant)
-                    .map_or(0, |(_, index)| index);
-                let ty = self.place_type(&source);
-                let (enum_def, args) = self.enum_type_args(ty);
+            PatKind::Variant { payload, .. } => {
+                self.bind_variant_pattern(pat, &payload, source, view);
+            }
+        }
+    }
+
+    fn bind_variant_pattern(
+        &mut self,
+        pat: PatId,
+        payload: &[PatId],
+        source: Place,
+        view: Option<RefMode>,
+    ) {
+        let variant = self
+            .checked
+            .patterns
+            .get(&(self.unit, pat))
+            .and_then(|info| info.variant);
+        let ty = self.place_type(&source);
+        match variant {
+            Some(vela_types::PatternVariant::Nominal { def, index }) => {
+                let (_, args) = self.enum_type_args(ty);
                 let base = source.clone().with_projection(Projection::Downcast {
                     variant_index: index,
-                    tag: self.variant_tag(enum_def, index),
+                    tag: self.variant_tag(def, index),
                 });
                 for (payload_index, &sub) in payload.iter().enumerate() {
-                    let Some(payload_ty) =
-                        self.enum_payload_type(enum_def, &args, index, payload_index)
+                    let Some(payload_ty) = self.enum_payload_type(def, &args, index, payload_index)
                     else {
                         continue;
                     };
@@ -65,8 +76,41 @@ impl Lowerer<'_> {
                     });
                     self.bind_pattern(sub, place, view);
                 }
-                let _ = span;
             }
+            Some(vela_types::PatternVariant::Structural { label }) => {
+                let (index, base) = self.structural_downcast(&source, ty, label);
+                let (raw_ty, payload_types) = self.structural_payload_info(ty, index);
+                let raw_ty = self.resolve_ty(raw_ty);
+                let is_tuple = matches!(
+                    self.checked
+                        .types
+                        .kind(self.checked.types.resolve_var(raw_ty)),
+                    TypeKind::Tuple(_)
+                );
+                for (payload_index, &sub) in payload.iter().enumerate() {
+                    let Some(payload_ty) = payload_types.get(payload_index).copied() else {
+                        continue;
+                    };
+                    let mut place = base.clone();
+                    if is_tuple {
+                        place = place.with_projection(Projection::VariantField {
+                            index: 0,
+                            ty: raw_ty,
+                        });
+                        place = place.with_projection(Projection::TupleField {
+                            index: payload_index,
+                            ty: payload_ty,
+                        });
+                    } else {
+                        place = place.with_projection(Projection::VariantField {
+                            index: payload_index,
+                            ty: payload_ty,
+                        });
+                    }
+                    self.bind_pattern(sub, place, view);
+                }
+            }
+            None => {}
         }
     }
 
@@ -184,6 +228,47 @@ impl Lowerer<'_> {
                     fields.into_iter().map(|(name, _)| name).collect()
                 }),
             _ => Vec::new(),
+        }
+    }
+
+    fn structural_row(&mut self, ty: TypeId) -> Option<vela_types::types::Row> {
+        let ty = self.checked.types.resolve_var(ty);
+        let TypeKind::Variant(row) = self.checked.types.kind(ty).clone() else {
+            return None;
+        };
+        self.checked.types.normalize_row(&row).ok()
+    }
+
+    fn structural_downcast(&mut self, source: &Place, ty: TypeId, label: Symbol) -> (usize, Place) {
+        let index = self
+            .structural_row(ty)
+            .and_then(|row| row.fields.keys().position(|candidate| *candidate == label));
+        let index = index.unwrap_or(0);
+        let base = source.clone().with_projection(Projection::Downcast {
+            variant_index: index,
+            tag: label,
+        });
+        (index, base)
+    }
+
+    fn structural_payload_info(&mut self, ty: TypeId, index: usize) -> (TypeId, Vec<TypeId>) {
+        let Some(row) = self.structural_row(ty) else {
+            return (self.checked.types.error, Vec::new());
+        };
+        let Some(&payload) = row.fields.values().nth(index) else {
+            return (self.checked.types.error, Vec::new());
+        };
+        let payload = self.checked.types.resolve_var(payload);
+        match self.checked.types.kind(payload).clone() {
+            TypeKind::Unit => (payload, Vec::new()),
+            TypeKind::Tuple(elems) => {
+                let types = elems
+                    .into_iter()
+                    .map(|elem| self.resolve_ty(elem))
+                    .collect();
+                (payload, types)
+            }
+            _ => (payload, vec![self.resolve_ty(payload)]),
         }
     }
 

@@ -10,7 +10,8 @@ use vela_base::{Diag, DiagSink};
 
 pub use check::{
     BuiltinFn, CallInfo, CallTarget, CheckedProgram, DataInfo, DataKindInfo, FnSig, GenericParam,
-    ImplInfo, MethodEntry, PatternInfo, Subst, TypeChecker, ValueTarget, check_program,
+    ImplInfo, MethodEntry, PatternInfo, PatternVariant, Subst, TypeChecker, ValueTarget,
+    check_program,
 };
 pub use program::{DefDecl, DefId, DefKind, ModuleId, Program, TypePath, ValuePath};
 pub use types::{

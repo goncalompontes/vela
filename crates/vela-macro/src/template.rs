@@ -18,6 +18,7 @@ pub struct MacroId(pub u32);
 pub enum ParamKind {
     Expr,
     Ident,
+    Type,
     Brace,
     Paren,
     Bracket,

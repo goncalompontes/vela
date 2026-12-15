@@ -95,8 +95,19 @@ impl<'a> Enforester<'a> {
             self.diag(self.shrub_span(body_id), "impl body must be a braced group");
             return (Vec::new(), fallback);
         };
+        let normalized = self.normalize_type_groups(&groups);
         let mut members = Vec::new();
-        for group in &groups {
+        for group in &normalized {
+            if let Some(expanded) = self.try_expand_item_macro_groups(&group.items) {
+                for items in expanded {
+                    let span = self.span_of_items(&items, group.span);
+                    match self.parse_static_decl(&items, span) {
+                        Item::Fn(decl) => members.push(decl),
+                        _ => self.diag(span, "impl body expects `name :: fn ...` methods"),
+                    }
+                }
+                continue;
+            }
             match self.parse_static_decl(&group.items, group.span) {
                 Item::Fn(decl) => members.push(decl),
                 _ => self.diag(group.span, "impl body expects `name :: fn ...` methods"),

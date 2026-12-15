@@ -8,7 +8,7 @@ use vela_base::Span;
 use super::pat::PatternResult;
 use super::{DataKindInfo, TypeChecker};
 use crate::program::{DefDecl, DefId, TypePath};
-use crate::types::{RefMode, TypeId, TypeKind};
+use crate::types::{RefMode, Row, TypeId, TypeKind};
 
 impl TypeChecker<'_> {
     pub(crate) fn check_variant_pattern(
@@ -24,6 +24,9 @@ impl TypeChecker<'_> {
         if matches!(self.store.kind(expected_resolved), TypeKind::Error) {
             self.check_payload_with_error(payload, view, span, &mut result);
             return result;
+        }
+        if let TypeKind::Variant(row) = self.store.kind(expected_resolved).clone() {
+            return self.check_structural_variant_pattern(path, payload, span, row, view);
         }
         let Some((enum_def, args, expected_tags)) = self.resolve_pattern_enum(path, span, expected)
         else {
@@ -60,6 +63,43 @@ impl TypeChecker<'_> {
             result.binds.extend(sub.binds);
         }
         result.matched_variant = Some((enum_def, variant_name));
+        result
+    }
+
+    fn check_structural_variant_pattern(
+        &mut self,
+        path: &vela_ast::Path,
+        payload: &[PatId],
+        span: Span,
+        row: Row,
+        view: Option<RefMode>,
+    ) -> PatternResult {
+        let mut result = PatternResult::default();
+        let Ok(row) = self.store.normalize_row(&row) else {
+            self.error_at(span, "invalid structural variant row in pattern");
+            return result;
+        };
+        let Some(wanted) = path.last() else {
+            return result;
+        };
+        let Some((_, &payload_ty)) = row.fields.iter().find(|(label, _)| **label == wanted) else {
+            let text = self.program.interner.resolve(wanted).to_owned();
+            self.error_at(span, format!("unknown structural variant `{text}`"));
+            return result;
+        };
+        let payload_types = self.structural_payload_types(payload_ty);
+        if payload.len() != payload_types.len() {
+            self.error_at(span, "variant pattern payload arity mismatch");
+        }
+        for (index, &pat) in payload.iter().enumerate() {
+            let ty = payload_types
+                .get(index)
+                .copied()
+                .unwrap_or(self.store.error);
+            let sub = self.check_pattern(pat, ty, view, span);
+            result.binds.extend(sub.binds);
+        }
+        result.matched_label = Some(wanted);
         result
     }
 

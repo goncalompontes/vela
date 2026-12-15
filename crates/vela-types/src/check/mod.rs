@@ -3,16 +3,23 @@
 mod aggregates;
 mod call;
 mod call_args;
+mod cast;
 mod control;
 mod expr;
+mod finalize;
 mod flow;
+mod fn_sig;
 mod items;
+mod literals;
 mod loops;
+mod operators;
 mod pat;
 mod pat_variant;
 mod place;
 mod resolve;
+mod structural;
 mod subst;
+mod traits;
 mod widen;
 
 use std::collections::HashMap;
@@ -45,6 +52,7 @@ pub struct FnSig {
     pub generics: Vec<GenericParam>,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
+    pub bounds: Vec<(ParamId, DefId)>,
 }
 
 #[derive(Debug, Clone)]
@@ -64,6 +72,7 @@ pub enum DataKindInfo {
 #[derive(Debug, Clone)]
 pub struct TraitInfo {
     pub members: Vec<(Symbol, TypeId)>,
+    pub self_param: Option<ParamId>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +88,7 @@ pub struct MethodEntry {
 pub struct ImplInfo {
     pub module: ModuleId,
     pub self_ty: TypeId,
+    pub trait_def: Option<DefId>,
     pub methods: Vec<(FnDecl, FnSig)>,
 }
 
@@ -104,6 +114,14 @@ pub enum CallTarget {
         variant_index: usize,
         enum_args: Vec<TypeId>,
     },
+    StructuralVariant {
+        variant_index: usize,
+        tag: Symbol,
+    },
+    TraitMethod {
+        trait_def: DefId,
+        method_name: Symbol,
+    },
     Builtin(BuiltinFn),
     Indirect,
 }
@@ -126,12 +144,34 @@ pub enum ValueTarget {
         variant_index: usize,
         enum_args: Vec<TypeId>,
     },
+    StructuralVariant {
+        variant_index: usize,
+        tag: Symbol,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternVariant {
+    Nominal { def: DefId, index: usize },
+    Structural { label: Symbol },
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct PatternInfo {
     pub bindings: Vec<(Symbol, TypeId)>,
-    pub variant: Option<(DefId, usize)>,
+    pub variant: Option<PatternVariant>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct LoopCtx {
+    pub break_ty: Option<TypeId>,
+    pub allows_value: bool,
+    pub break_flows: Vec<FlowState>,
+}
+
+pub(crate) struct StmtOutcome {
+    pub binds: Vec<(Symbol, LocalId)>,
+    pub diverged: bool,
 }
 
 pub struct TypeChecker<'d> {
@@ -150,7 +190,7 @@ pub struct TypeChecker<'d> {
     pub(crate) next_local: LocalId,
     pub(crate) flow: FlowState,
     pub(crate) return_ty: TypeId,
-    pub(crate) loop_depth: u32,
+    pub(crate) loops: Vec<LoopCtx>,
     pub(crate) self_ty: Option<TypeId>,
     pub(crate) expr_types: HashMap<(usize, ExprId), TypeId>,
     pub(crate) def_types: HashMap<DefId, TypeId>,
@@ -160,6 +200,9 @@ pub struct TypeChecker<'d> {
     pub(crate) patterns: HashMap<(usize, vela_ast::PatId), PatternInfo>,
     pub(crate) alias_stack: Vec<DefId>,
     pub(crate) current_generics: Vec<GenericParam>,
+    pub(crate) current_bounds: Vec<(ParamId, DefId)>,
+    pub(crate) trait_impls: HashMap<(DefId, String), bool>,
+    pub(crate) inherent_methods: HashMap<(String, Symbol), bool>,
 }
 
 impl<'d> TypeChecker<'d> {
@@ -182,7 +225,7 @@ impl<'d> TypeChecker<'d> {
             next_local: 0,
             flow: FlowState::default(),
             return_ty: unit_ty,
-            loop_depth: 0,
+            loops: Vec::new(),
             self_ty: None,
             expr_types: HashMap::new(),
             def_types: HashMap::new(),
@@ -192,12 +235,16 @@ impl<'d> TypeChecker<'d> {
             patterns: HashMap::new(),
             alias_stack: Vec::new(),
             current_generics: Vec::new(),
+            current_bounds: Vec::new(),
+            trait_impls: HashMap::new(),
+            inherent_methods: HashMap::new(),
         }
     }
 
     pub fn run(mut self) -> CheckedProgram {
         self.check_all();
         self.store.default_literals();
+        self.diagnose_unresolved_types();
         CheckedProgram {
             program: self.program,
             types: self.store,
@@ -241,6 +288,13 @@ impl<'d> TypeChecker<'d> {
         self.diags.error(span, message);
     }
 
+    pub(crate) fn is_never(&self, ty: TypeId) -> bool {
+        matches!(
+            self.store.kind(self.store.resolve_var(ty)),
+            crate::types::TypeKind::Never
+        )
+    }
+
     pub(crate) fn enum_variants(&self, def: DefId) -> Vec<Symbol> {
         let decl = self.program.def(def).decl.clone();
         let DefDecl::Data(decl) = decl else {
@@ -279,7 +333,7 @@ impl<'d> TypeChecker<'d> {
         self.scopes.clear();
         self.flow = FlowState::default();
         self.return_ty = return_ty;
-        self.loop_depth = 0;
+        self.loops.clear();
         self.self_ty = self_ty;
     }
 }

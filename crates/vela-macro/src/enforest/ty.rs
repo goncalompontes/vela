@@ -49,6 +49,8 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_paren_type(&mut self, groups: &[Group<ShrubId>], span: Span) -> TypeExprId {
+        let normalized = self.normalize_type_groups(groups);
+        let groups = &normalized;
         if groups.is_empty() {
             return self.ty(TypeExprKind::Unit { span });
         }
@@ -67,9 +69,10 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_record_type(&mut self, groups: &[Group<ShrubId>], span: Span) -> TypeExprId {
+        let normalized = self.normalize_type_groups(groups);
         let mut fields = Vec::new();
         let mut rest = None;
-        for group in groups {
+        for group in &normalized {
             match self.parse_row_entry(group) {
                 Some(RowEntry::Field(field)) => fields.push(field),
                 Some(RowEntry::Rest(name)) => rest = Some(name),
@@ -111,6 +114,8 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_bracket_type(&mut self, groups: &[Group<ShrubId>], span: Span) -> TypeExprId {
+        let normalized = self.normalize_type_groups(groups);
+        let groups = &normalized;
         if self.looks_like_variant_row(groups) {
             return self.parse_variant_type(groups, span);
         }
@@ -168,6 +173,10 @@ impl<'a> Enforester<'a> {
     ) -> TypeExprId {
         match tok.kind {
             TokenKind::Amp => self.parse_amp_type(tok, cur),
+            TokenKind::Bang => {
+                let sym = self.interner.intern("!");
+                self.parse_named_type(tok, sym, cur)
+            }
             TokenKind::Ident(sym) => self.parse_ident_type(tok, sym, shrub_id, cur),
             _ => {
                 self.diag(tok.span, "unexpected token in type");
@@ -280,7 +289,8 @@ impl<'a> Enforester<'a> {
             self.diag(self.shrub_span(id), "expected parameter list in fn type");
             return Vec::new();
         };
-        groups
+        let normalized = self.normalize_type_groups(&groups);
+        normalized
             .iter()
             .filter_map(|group| {
                 let mut gcur = Cursor::new(&group.items);

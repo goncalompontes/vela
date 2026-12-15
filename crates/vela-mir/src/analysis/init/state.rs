@@ -167,7 +167,9 @@ fn successors(terminator: &Terminator) -> Vec<BlockId> {
 
 fn operands(rvalue: &Rvalue) -> Vec<&Operand> {
     match rvalue {
-        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } => vec![operand],
+        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } | Rvalue::Cast { operand } => {
+            vec![operand]
+        }
         Rvalue::Binary { lhs, rhs, .. } => vec![lhs, rhs],
         Rvalue::Aggregate(aggregate) => aggregate_operands(aggregate),
         Rvalue::Call { args, .. } => args.iter().collect(),

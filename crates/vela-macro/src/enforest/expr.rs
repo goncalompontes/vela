@@ -29,6 +29,21 @@ impl<'a> Enforester<'a> {
     fn try_parse_infix(&mut self, lhs: ExprId, cur: &mut Cursor, min_bp: u8) -> Option<ExprId> {
         let id = cur.peek()?;
         let tok = self.atom_token(id)?;
+        if let TokenKind::Ident(sym) = tok.kind
+            && self.interner.resolve(sym) == "as"
+        {
+            if 9 < min_bp {
+                return None;
+            }
+            cur.next();
+            let ty = self.parse_type(cur);
+            let span = self.merge_span(self.unit.exprs[lhs].span(), self.unit.types[ty].span());
+            return Some(self.expr(ExprKind::Cast {
+                operand: lhs,
+                ty,
+                span,
+            }));
+        }
         if let Some((op, bp)) = tok.kind.assign_op() {
             if bp < min_bp {
                 return None;
@@ -176,7 +191,7 @@ impl<'a> Enforester<'a> {
             "while" => self.parse_while(tok.span, cur),
             "loop" => self.parse_loop(tok.span, cur),
             "for" => self.parse_for(tok.span, cur),
-            "break" => self.expr(ExprKind::Break { span: tok.span }),
+            "break" => self.parse_break(tok.span, cur),
             "continue" => self.expr(ExprKind::Continue { span: tok.span }),
             "ref" | "mut" => {
                 let operand = self.parse_expr_bp(cur, 8);
@@ -231,6 +246,16 @@ impl<'a> Enforester<'a> {
         self.expr(ExprKind::Path {
             path: Path::new(segments, span),
             span,
+        })
+    }
+
+    fn parse_break(&mut self, span: Span, cur: &mut Cursor) -> ExprId {
+        let has_value = cur.peek().is_some_and(|id| self.starts_expr_item(id));
+        let value = has_value.then(|| self.parse_expr_bp(cur, 0));
+        let end = value.map_or(span, |v| self.unit.exprs[v].span());
+        self.expr(ExprKind::Break {
+            value,
+            span: self.merge_span(span, end),
         })
     }
 

@@ -153,10 +153,20 @@ impl TypeStore {
         if actual == expected {
             return Ok(expected);
         }
-        if matches!(self.kind(actual), TypeKind::Error | TypeKind::Never)
+        if matches!(self.kind(actual), TypeKind::Error)
             || matches!(self.kind(expected), TypeKind::Error)
         {
             return Ok(expected);
+        }
+        if matches!(self.kind(actual), TypeKind::Never) {
+            return Ok(expected);
+        }
+        if matches!(self.kind(expected), TypeKind::Never) {
+            return Err(format!(
+                "type mismatch: expected {}, found {}",
+                self.display(expected),
+                self.display(actual)
+            ));
         }
         let actual_var = match self.kind(actual).clone() {
             TypeKind::Var(index) => Some(index),

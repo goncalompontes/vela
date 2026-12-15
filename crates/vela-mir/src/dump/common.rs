@@ -52,6 +52,13 @@ pub fn constant(program: &MirProgram, constant: &Constant) -> String {
             format!("{value:?}: {}", program.types().display(*ty))
         }
         Constant::Unit { ty } => format!("(): {}", program.types().display(*ty)),
+        Constant::FnRef { key, ty } => {
+            format!(
+                "fn {}: {}",
+                self::mono_key(program, key),
+                program.types().display(*ty)
+            )
+        }
     }
 }
 
@@ -78,6 +85,7 @@ pub fn rvalue(program: &MirProgram, rvalue: &Rvalue) -> String {
             self::operand(program, rhs)
         ),
         Rvalue::Unary { op, operand } => format!("{op:?} {}", self::operand(program, operand)),
+        Rvalue::Cast { operand } => format!("cast {}", self::operand(program, operand)),
         Rvalue::Aggregate(aggregate) => self::aggregate(program, aggregate),
         Rvalue::Call { callee, args } => format!(
             "call {} ({})",
@@ -160,6 +168,7 @@ pub fn mono_key(program: &MirProgram, key: &MonoKey) -> String {
             impl_index,
             method_index,
         } => format!("impl{impl_index}::method{method_index}"),
+        crate::CalleeRef::Lambda { expr, .. } => format!("lambda_{}", expr.0),
     };
     if key.types.is_empty() {
         name

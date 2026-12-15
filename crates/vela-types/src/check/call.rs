@@ -15,11 +15,11 @@ pub(crate) struct CallOutcome {
 }
 
 impl CallOutcome {
-    fn plain(ty: TypeId) -> Self {
+    pub(super) fn plain(ty: TypeId) -> Self {
         Self { ty, info: None }
     }
 
-    fn target(ty: TypeId, target: CallTarget, params: Vec<TypeId>) -> Self {
+    pub(super) fn target(ty: TypeId, target: CallTarget, params: Vec<TypeId>) -> Self {
         Self {
             ty,
             info: Some(CallInfo {
@@ -107,6 +107,12 @@ impl TypeChecker<'_> {
         if self.expected_variant_ctor(name, expected).is_some() {
             return self.variant_ctor_from_expected(name, args, span, expected);
         }
+        if let Some(expected) = expected {
+            let resolved = self.store.resolve_var(expected);
+            if let TypeKind::Variant(row) = self.store.kind(resolved).clone() {
+                return self.structural_variant_ctor(name, args, span, resolved, row);
+            }
+        }
         let text = self.program.interner.resolve(name).to_owned();
         if text == "println" || text == "panic" {
             return self.builtin_call(&text, args, span);
@@ -160,6 +166,7 @@ impl TypeChecker<'_> {
         };
         let (subst, params, ret) = self.instantiate_sig_full(&sig);
         self.check_arg_list(args, &params, span);
+        self.check_fn_bounds(&sig, &subst, span);
         CallOutcome::target(ret, CallTarget::Function { def, subst }, params)
     }
 
@@ -283,14 +290,35 @@ impl TypeChecker<'_> {
     ) -> CallOutcome {
         let recv_ty = self.check_expr(target, None);
         let recv_base = self.auto_deref_type(recv_ty);
+        let mut candidates = Vec::new();
         for index in 0..self.methods.len() {
             let entry = self.methods[index].clone();
             if entry.name != field {
                 continue;
             }
-            if let Some(outcome) = self.try_method(entry, target, &recv_base, args, span) {
-                return outcome;
+            let (self_inst, _, _, _) = self.instantiate_method_full(&entry);
+            let compatible = self.store.coerce(recv_base, self_inst).is_ok()
+                || self.store.coerce(self_inst, recv_base).is_ok();
+            if compatible {
+                candidates.push(entry);
             }
+        }
+        if candidates.len() > 1 {
+            let name = self.program.interner.resolve(field).to_owned();
+            self.error_at(span, format!("ambiguous method call `{name}`"));
+            self.check_args_untyped(args);
+            return CallOutcome::plain(self.store.error);
+        }
+        if let Some(entry) = candidates.pop()
+            && let Some(outcome) = self.try_method(entry, target, &recv_base, args, span)
+        {
+            return outcome;
+        }
+        let recv_resolved = self.store.resolve_var(recv_base);
+        if let TypeKind::Param(param) = self.store.kind(recv_resolved).clone()
+            && let Some(outcome) = self.trait_method_call(param, field, target, args, span)
+        {
+            return outcome;
         }
         let Ok(field_ty) = self.field_type(recv_ty, field) else {
             let callee_ty = self.check_expr(callee, None);
@@ -342,6 +370,7 @@ impl TypeChecker<'_> {
             }
         }
         self.check_arg_list(args, &params[1..], span);
+        self.check_method_bounds(&entry, &subst, span);
         let method = CallTarget::Method {
             impl_index: entry.impl_index,
             method_index: entry.method_index,

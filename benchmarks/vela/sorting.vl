@@ -1,5 +1,4 @@
 std :: mod "../../std/std.vl"
-use std::sort.{heap_sort, is_sorted, sum}
 
 main :: fn() -> i32 {
     n := 4096
@@ -145,11 +144,11 @@ main :: fn() -> i32 {
             before += x
             i += 1
         }
-        heap_sort(mut data, n)
-        if !is_sorted(data, n) {
+        data.heap_sort(n)
+        if !data.is_sorted(n) {
             return 1
         }
-        if sum(data, n) != before {
+        if data.sum(n) != before {
             return 2
         }
         rep += 1

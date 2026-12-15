@@ -108,7 +108,10 @@ The current checker implements the following surface semantics over a resolved `
 - Expressions synthesize a `TypeId` in a `TypeStore` arena; an expected type drives coercion via unification.
 - Inference is local and flow-sensitive: no Hindley-Milner let-generalization. Function parameters require explicit type annotations; a missing return type means `()`.
 - Integer and float literals start as kinded metavariables that default to `i32` / `f64`; there are no implicit numeric conversions between widths.
-- `return`, `panic`, and `loop` diverge as `Never`, which coerces to any expected type.
+- `return`, `break`, `continue`, `panic`, and non-terminating loops diverge as `Never` (`!`), which coerces to any expected type but never the reverse.
+- Divergence propagates through blocks, branches, matches, loops, and operator/call operands; `loop` expressions infer their joined `break` value types, and inaccessible diverging arms are excluded from flow joins.
+- Numeric/scalar `as` casts and explicit `!` annotations are supported.
+- Unconstrained type variables left after inference produce diagnostics instead of leaking into codegen.
 - `Error` types suppress cascading diagnostics.
 
 ### Paths, Modules & Programs
@@ -131,7 +134,9 @@ The current checker implements the following surface semantics over a resolved `
 
 ### Trait & Impl Checking
 - `trait` declarations store resolved member signatures; `impl [Trait for] Type` methods are registered and resolved through method calls with auto-deref and mutable receiver widening.
-- Current conformance checks verify member existence and arity; full signature unification, coherence, orphan rules, and blanket impls are future work.
+- Trait impls are checked for missing members, extra members, signature conformance, duplicate method definitions, and conflicting impls; `where T: Trait` bounds are enforced at call sites and generic trait calls dispatch to monomorphized impl methods.
+- Structural variants support construction, exhaustive pattern matching, and width coercion (including C layout conversion helpers).
+- Remaining future work: associated types, default methods, dynamic dispatch, UFCS, orphan rules, blanket impls, and capturing closures.
 
 ### Optimization Readiness
 - The checker preserves resolved definition IDs, source spans, per-expression types, refinement/tag sets, reference modes, and row constraints so future optimization and MIR passes can consume semantic facts without re-deriving them. No optimization passes run in v0.1.

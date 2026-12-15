@@ -76,8 +76,10 @@ main :: fn() -> i32 {
     let variants = emit("same :: fn(v: [ Red | Green ]) -> [ Red | Green ] => v\n")
         .expect("structural variant codegen");
     compile_object(&variants);
-    let width = emit("wrap :: fn(v: [ Red | Green ]) -> [ Red | Green | Blue ] => v\n");
-    assert!(width.is_err());
+    let width = emit("wrap :: fn(v: [ Red | Green ]) -> [ Red | Green | Blue ] => v\n")
+        .expect("structural variant width coercion codegen");
+    assert!(width.contains("vela_conv_"));
+    compile_object(&width);
 }
 
 #[test]
@@ -89,7 +91,7 @@ fn emits_c_drop_helpers_for_nested_owned_fields() {
     compile_object(&c);
 }
 
-fn run_generated_c(source: &str) -> (i32, String) {
+pub(super) fn run_generated_c(source: &str) -> (i32, String) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_nanos());
@@ -258,3 +260,5 @@ fn compiles_and_runs_generated_c() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("vela e2e"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod feature_tests;

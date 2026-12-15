@@ -1,148 +1,139 @@
-pub fill_zero :: fn(out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n * n {
-        out[i] = 0.0
-        i += 1
-    }
+m :: macro item ($name: ident, $params: paren, $ret: type, $body: brace) {
+    pub $name :: fn $params -> $ret $body
 }
 
-pub identity :: fn(out: mut [f64], n: i32) {
-    fill_zero(out, n)
-    mut i := 0
-    while i < n {
-        out[i * n + i] = 1.0
-        i += 1
-    }
+v :: macro item ($name: ident, $params: paren, $body: brace) {
+    pub $name :: fn $params $body
 }
 
-pub matmul :: fn(a: ref [f64], b: ref [f64], out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n {
-        mut j := 0
-        while j < n {
-            mut sum := 0.0
-            mut k := 0
-            while k < n {
-                sum = sum + a[i * n + k] * b[k * n + j]
-                k += 1
+impl [f64] {
+    v(fill_zero, (self: mut Self, n: i32), {
+        mut i := 0
+        while i < n * n {
+            self[i] = 0.0
+            i += 1
+        }
+    })
+    v(identity, (self: mut Self, n: i32), {
+        self.fill_zero(n)
+        mut i := 0
+        while i < n {
+            self[i * n + i] = 1.0
+            i += 1
+        }
+    })
+    v(matmul, (self: ref Self, other: ref Self, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n {
+            mut j := 0
+            while j < n {
+                mut sum := 0.0
+                mut k := 0
+                while k < n {
+                    sum = sum + self[i * n + k] * other[k * n + j]
+                    k += 1
+                }
+                out[i * n + j] = sum
+                j += 1
             }
-            out[i * n + j] = sum
-            j += 1
+            i += 1
         }
-        i += 1
-    }
-}
-
-pub add :: fn(a: ref [f64], b: ref [f64], out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n * n {
-        out[i] = a[i] + b[i]
-        i += 1
-    }
-}
-
-pub sub :: fn(a: ref [f64], b: ref [f64], out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n * n {
-        out[i] = a[i] - b[i]
-        i += 1
-    }
-}
-
-pub scale :: fn(a: ref [f64], factor: f64, out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n * n {
-        out[i] = a[i] * factor
-        i += 1
-    }
-}
-
-pub transpose_into :: fn(a: ref [f64], out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n {
-        mut j := 0
-        while j < n {
-            out[j * n + i] = a[i * n + j]
-            j += 1
+    })
+    v(add, (self: ref Self, other: ref Self, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n * n {
+            out[i] = self[i] + other[i]
+            i += 1
         }
-        i += 1
-    }
-}
-
-pub trace :: fn(a: ref [f64], n: i32) -> f64 {
-    mut total := 0.0
-    mut i := 0
-    while i < n {
-        total = total + a[i * n + i]
-        i += 1
-    }
-    return total
-}
-
-pub dot :: fn(a: ref [f64], b: ref [f64], n: i32) -> f64 {
-    mut total := 0.0
-    mut i := 0
-    while i < n {
-        total = total + a[i] * b[i]
-        i += 1
-    }
-    return total
-}
-
-pub vec_add :: fn(a: ref [f64], b: ref [f64], out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n {
-        out[i] = a[i] + b[i]
-        i += 1
-    }
-}
-
-pub vec_scale :: fn(a: ref [f64], factor: f64, out: mut [f64], n: i32) {
-    mut i := 0
-    while i < n {
-        out[i] = a[i] * factor
-        i += 1
-    }
-}
-
-pub max_abs :: fn(a: ref [f64], n: i32) -> f64 {
-    mut best := 0.0
-    mut i := 0
-    while i < n * n {
-        mut value := a[i]
-        if value < 0.0 {
-            value = -value
+    })
+    v(sub, (self: ref Self, other: ref Self, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n * n {
+            out[i] = self[i] - other[i]
+            i += 1
         }
-        if value > best {
-            best = value
+    })
+    v(scale, (self: ref Self, factor: f64, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n * n {
+            out[i] = self[i] * factor
+            i += 1
         }
-        i += 1
-    }
-    return best
-}
-
-pub frobenius_sq :: fn(a: ref [f64], n: i32) -> f64 {
-    mut total := 0.0
-    mut i := 0
-    while i < n * n {
-        total = total + a[i] * a[i]
-        i += 1
-    }
-    return total
-}
-
-pub is_identity :: fn(a: ref [f64], n: i32) -> bool {
-    mut i := 0
-    while i < n {
-        mut j := 0
-        while j < n {
-            expected := if i == j { 1.0 } else { 0.0 }
-            if a[i * n + j] != expected {
-                return false
+    })
+    v(transpose_into, (self: ref Self, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n {
+            mut j := 0
+            while j < n {
+                out[j * n + i] = self[i * n + j]
+                j += 1
             }
-            j += 1
+            i += 1
         }
-        i += 1
-    }
-    return true
+    })
+    m(trace, (self: ref Self, n: i32), f64, {
+        mut total := 0.0
+        mut i := 0
+        while i < n {
+            total = total + self[i * n + i]
+            i += 1
+        }
+        return total
+    })
+    m(dot, (self: ref Self, other: ref Self, n: i32), f64, {
+        mut total := 0.0
+        mut i := 0
+        while i < n {
+            total = total + self[i] * other[i]
+            i += 1
+        }
+        return total
+    })
+    v(vec_add, (self: ref Self, other: ref Self, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n {
+            out[i] = self[i] + other[i]
+            i += 1
+        }
+    })
+    v(vec_scale, (self: ref Self, factor: f64, out: mut Self, n: i32), {
+        mut i := 0
+        while i < n {
+            out[i] = self[i] * factor
+            i += 1
+        }
+    })
+    m(max_abs, (self: ref Self, n: i32), f64, {
+        mut best := 0.0
+        mut i := 0
+        while i < n * n {
+            mut value := self[i]
+            if value < 0.0 { value = -value }
+            if value > best { best = value }
+            i += 1
+        }
+        return best
+    })
+    m(frobenius_sq, (self: ref Self, n: i32), f64, {
+        mut total := 0.0
+        mut i := 0
+        while i < n * n {
+            total = total + self[i] * self[i]
+            i += 1
+        }
+        return total
+    })
+    m(is_identity, (self: ref Self, n: i32), bool, {
+        mut i := 0
+        while i < n {
+            mut j := 0
+            while j < n {
+                expected := if i == j { 1.0 } else { 0.0 }
+                if self[i * n + j] != expected { return false }
+                j += 1
+            }
+            i += 1
+        }
+        return true
+    })
 }

@@ -59,7 +59,7 @@ impl<'a> Enforester<'a> {
         let predecl = self.predeclare_groups(groups);
         let mut items = Vec::new();
         for (idx, group) in groups.iter().enumerate() {
-            items.push(self.lower_top_group(idx, group, &predecl));
+            items.extend(self.lower_top_groups(idx, group, &predecl));
         }
         self.ambient.pop();
         items

@@ -137,36 +137,24 @@ impl CEmitter<'_> {
                 StatementKind::Assign { place, rvalue } => {
                     let place_text = self.c_place(body, place)?;
                     let ty = place_type(self.program, body, place);
+                    let mut source_ty = None;
                     if let vela_mir::Rvalue::Use(
                         vela_mir::Operand::Copy(source) | vela_mir::Operand::Move(source),
                     ) = rvalue
                     {
-                        let source_ty = place_type(self.program, body, source);
-                        let source_kind = self
-                            .program
-                            .types()
-                            .kind(self.program.types().resolve_var(source_ty))
-                            .clone();
-                        let target_kind = self
-                            .program
-                            .types()
-                            .kind(self.program.types().resolve_var(ty))
-                            .clone();
-                        if matches!(source_kind, TypeKind::Variant(_))
-                            && matches!(target_kind, TypeKind::Variant(_))
-                            && self.types.ctype(source_ty)? != self.types.ctype(ty)?
-                        {
-                            return Err(CodegenError::new(
-                                "structural variant coercion is not supported by the C backend yet",
-                            ));
-                        }
+                        source_ty = Some(place_type(self.program, body, source));
                     }
                     if !same_place_assignment(place, rvalue)
                         && let Some(helper) = self.types.drop_helper(ty)?
                     {
                         let _ = writeln!(out, "    {helper}(&({place_text}));");
                     }
-                    let value = self.c_rvalue(body, rvalue, ty)?;
+                    let mut value = self.c_rvalue(body, rvalue, ty)?;
+                    if let Some(source_ty) = source_ty
+                        && let Some(convert) = self.types.convert_variant(source_ty, ty)?
+                    {
+                        value = format!("{convert}({value})");
+                    }
                     if is_unit(self.program, ty) && matches!(rvalue, vela_mir::Rvalue::Call { .. })
                     {
                         let _ = writeln!(out, "    {value};");

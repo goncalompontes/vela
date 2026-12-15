@@ -6,7 +6,7 @@ use vela_ast::{PatId, PatKind};
 use vela_base::Span;
 
 use super::flow::LocalId;
-use super::{DataKindInfo, PatternInfo, TypeChecker};
+use super::{DataKindInfo, PatternInfo, PatternVariant, TypeChecker};
 use crate::program::DefId;
 use crate::types::{RefMode, Row, TypeId, TypeKind};
 
@@ -21,6 +21,7 @@ struct NamedRecordCtx<'a> {
 pub(crate) struct PatternResult {
     pub binds: Vec<(vela_base::Symbol, LocalId)>,
     pub matched_variant: Option<(DefId, vela_base::Symbol)>,
+    pub matched_label: Option<vela_base::Symbol>,
     pub catch_all: bool,
 }
 
@@ -53,8 +54,8 @@ impl TypeChecker<'_> {
                 let _ = bspan;
                 PatternResult {
                     binds: vec![(name, local)],
-                    matched_variant: None,
                     catch_all: true,
+                    ..PatternResult::default()
                 }
             }
             PatKind::Literal { value, span: lspan } => {
@@ -88,8 +89,8 @@ impl TypeChecker<'_> {
                 let _ = (rspan, span);
                 PatternResult {
                     binds: vec![(name, local)],
-                    matched_variant: None,
                     catch_all: true,
+                    ..PatternResult::default()
                 }
             }
         };
@@ -105,7 +106,16 @@ impl TypeChecker<'_> {
             .collect();
         let variant = result
             .matched_variant
-            .and_then(|(def, name)| self.variant_index_of(def, name).map(|index| (def, index)));
+            .and_then(|(def, name)| self.variant_index_of(def, name))
+            .map(|index| {
+                let (def, _) = result.matched_variant.expect("matched variant");
+                PatternVariant::Nominal { def, index }
+            })
+            .or_else(|| {
+                result
+                    .matched_label
+                    .map(|label| PatternVariant::Structural { label })
+            });
         self.patterns
             .insert((self.unit_index, id), PatternInfo { bindings, variant });
     }

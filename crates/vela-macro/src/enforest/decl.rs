@@ -138,7 +138,8 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_record_decls(&mut self, groups: &[Group<ShrubId>]) -> Vec<RecordFieldDecl> {
-        groups
+        let normalized = self.normalize_type_groups(groups);
+        normalized
             .iter()
             .filter_map(|group| self.parse_record_decl(group))
             .collect()
@@ -165,7 +166,8 @@ impl<'a> Enforester<'a> {
     }
 
     fn parse_tuple_decls(&mut self, groups: &[Group<ShrubId>]) -> Vec<TypeExprId> {
-        groups
+        let normalized = self.normalize_type_groups(groups);
+        normalized
             .iter()
             .filter_map(|group| {
                 let mut cur = Cursor::new(&group.items);
@@ -209,7 +211,8 @@ impl<'a> Enforester<'a> {
             );
             return self.empty_trait_decl(head, group_span);
         };
-        let members = groups
+        let normalized = self.normalize_type_groups(&groups);
+        let members = normalized
             .iter()
             .filter_map(|group| self.parse_trait_member(group))
             .collect();
@@ -369,7 +372,8 @@ impl<'a> Enforester<'a> {
             return Vec::new();
         };
         cur.next();
-        groups
+        let normalized = self.normalize_type_groups(&groups);
+        normalized
             .iter()
             .filter_map(|group| {
                 let mut gcur = Cursor::new(&group.items);

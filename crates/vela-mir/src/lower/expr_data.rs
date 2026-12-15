@@ -11,21 +11,26 @@ use crate::{Aggregate, Operand, Place, Rvalue};
 impl Lowerer<'_> {
     pub(super) fn lower_block(
         &mut self,
+        id: ExprId,
         stmts: &[Stmt<ExprId>],
         tail: Option<ExprId>,
         span: Span,
     ) -> Operand {
-        let tail_ty = tail.map_or(self.checked.types.unit, |tail| self.expr_ty(tail));
-        let result = if self.is_unit(tail_ty) || self.is_never(tail_ty) {
+        let block_ty = self.expr_ty(id);
+        let result = if self.is_unit(block_ty) || self.is_never(block_ty) {
             None
         } else {
-            Some(self.new_temp(tail_ty, span))
+            Some(self.new_temp(block_ty, span))
         };
         self.push_scope();
+        let mut diverged = false;
         for stmt in stmts {
-            self.lower_stmt(stmt);
+            if self.lower_stmt(stmt) {
+                diverged = true;
+                break;
+            }
         }
-        if let Some(tail) = tail {
+        if !diverged && let Some(tail) = tail {
             if let Some(result) = result {
                 self.lower_to_place(tail, Place::local(result));
             } else {
@@ -34,7 +39,7 @@ impl Lowerer<'_> {
         }
         self.pop_scope();
         if let Some(result) = result {
-            self.operand_for_local(result, tail_ty)
+            self.operand_for_local(result, block_ty)
         } else {
             self.unit_operand()
         }

@@ -2,14 +2,13 @@
 
 use std::collections::HashMap;
 
-use vela_ast::{DataKind, ExprId, FnDecl, ImplDecl, Item};
-use vela_base::Span;
+use vela_ast::{DataKind, ExprId, FnDecl, Item};
 
 use super::flow::FlowState;
 use super::resolve::ResolveCtx;
 use super::{
-    CallInfo, DataInfo, DataKindInfo, FnSig, GenericParam, ImplInfo, MethodEntry, PatternInfo,
-    TypeChecker, ValueTarget,
+    CallInfo, DataInfo, DataKindInfo, FnSig, ImplInfo, MethodEntry, PatternInfo, TypeChecker,
+    ValueTarget,
 };
 use crate::program::{DefDecl, DefId, DefKind, ModuleId, Program, TypePath};
 use crate::types::{RefMode, TypeId, TypeKind, TypeStore};
@@ -149,6 +148,19 @@ impl TypeChecker<'_> {
                 },
                 None => None,
             };
+            if let Some(trait_def) = trait_def {
+                let key = (trait_def, self.store.display(self_ty));
+                if self.trait_impls.insert(key, true).is_some() {
+                    let trait_name = self.program.def_name(trait_def).to_owned();
+                    self.error_at(
+                        decl.span,
+                        format!(
+                            "conflicting trait implementation of `{trait_name}` for `{}`",
+                            self.store.display(self_ty)
+                        ),
+                    );
+                }
+            }
             let mut methods = Vec::new();
             for (method_index, member) in decl.members.iter().enumerate() {
                 let mut method_ctx = ResolveCtx::new(module, unit, Some(self_ty));
@@ -156,6 +168,19 @@ impl TypeChecker<'_> {
                 method_ctx.add_params(&member.type_params, &mut self.next_param);
                 let sig = self.resolve_fn_sig(member, &mut method_ctx);
                 self.check_generic_usage(&method_ctx.generics, member.span);
+                if trait_def.is_none() {
+                    let key = (self.store.display(self_ty), member.name);
+                    if self.inherent_methods.insert(key, true).is_some() {
+                        let name = self.program.interner.resolve(member.name).to_owned();
+                        self.error_at(
+                            member.span,
+                            format!(
+                                "duplicate method `{name}` for `{}`",
+                                self.store.display(self_ty)
+                            ),
+                        );
+                    }
+                }
                 self.methods.push(MethodEntry {
                     self_ty,
                     sig: sig.clone(),
@@ -169,86 +194,9 @@ impl TypeChecker<'_> {
             self.impl_infos.push(ImplInfo {
                 module,
                 self_ty,
+                trait_def,
                 methods,
             });
-        }
-    }
-
-    fn check_trait_members(
-        &mut self,
-        _module: ModuleId,
-        trait_def: Option<DefId>,
-        decl: &ImplDecl,
-        _self_ty: TypeId,
-        methods: &[(FnDecl, FnSig)],
-    ) {
-        let Some(trait_def) = trait_def else {
-            return;
-        };
-        let Some(info) = self.trait_infos.get(&trait_def).cloned() else {
-            return;
-        };
-        for (member_name, member_ty) in &info.members {
-            let Some(implemented) = methods.iter().find(|(decl, _)| decl.name == *member_name)
-            else {
-                self.error_at(
-                    decl.span,
-                    format!(
-                        "impl is missing trait member `{}`",
-                        self.program.interner.resolve(*member_name)
-                    ),
-                );
-                continue;
-            };
-            let member_ty = self.store.resolve_var(*member_ty);
-            if let TypeKind::Fn { params, .. } = self.store.kind(member_ty).clone()
-                && params.len() != implemented.1.params.len()
-            {
-                self.error_at(
-                    implemented.0.span,
-                    "trait method signature has the wrong arity",
-                );
-            }
-        }
-    }
-
-    pub(crate) fn resolve_fn_sig(&mut self, decl: &FnDecl, ctx: &mut ResolveCtx) -> FnSig {
-        let mut params = Vec::new();
-        for param in &decl.params {
-            let ty = if let Some(ty) = param.ty {
-                self.resolve_type(ty, ctx)
-            } else {
-                self.error_at(param.span, "parameter requires a type annotation");
-                self.store.error
-            };
-            params.push(ty);
-        }
-        let ret = decl
-            .ret
-            .map_or(self.store.unit, |ret| self.resolve_type(ret, ctx));
-        for bound in &decl.where_bounds {
-            for &ty in &bound.bounds {
-                let _ = self.resolve_type(ty, ctx);
-            }
-        }
-        FnSig {
-            generics: ctx.generics.clone(),
-            params,
-            ret,
-        }
-    }
-
-    pub(crate) fn check_generic_usage(&mut self, generics: &[GenericParam], span: Span) {
-        for param in generics {
-            if param.used_type && param.used_row {
-                self.error_at(
-                    span,
-                    format!(
-                        "type parameter `{}` used as both a type and a row",
-                        self.program.interner.resolve(param.symbol)
-                    ),
-                );
-            }
         }
     }
 
@@ -263,7 +211,7 @@ impl TypeChecker<'_> {
             self.scopes.clear();
             self.flow = FlowState::default();
             self.return_ty = self.store.unit;
-            self.loop_depth = 0;
+            self.loops.clear();
             self.self_ty = None;
             self.current_generics.clear();
             self.push_scope();
@@ -339,6 +287,7 @@ impl TypeChecker<'_> {
     ) {
         self.reset_function_state(module, sig.ret, self_ty);
         self.current_generics = sig.generics.clone();
+        self.current_bounds = sig.bounds.clone();
         self.push_scope();
         let mut param_locals = Vec::new();
         for (index, param) in decl.params.iter().enumerate() {

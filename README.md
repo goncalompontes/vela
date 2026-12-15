@@ -53,7 +53,9 @@ cargo run -p velac -- playground              # live AST/shrubbery/token explore
 
 The initial standard library is written entirely in Vela and lives under `std/`
 (`math`, `option`, `result`, `random`, `sort`, `primes`, `matrix`, `stats`,
-`vec`). Import the facade with:
+`vec`). Operations are methods on their relevant types (including `i32`, `i64`,
+`f64`, slices, enums, and records), with item macros generating much of the
+`impl` boilerplate. Import the facade with:
 
 ```text
 std :: mod "std/std.vl"

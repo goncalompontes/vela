@@ -1,5 +1,4 @@
 std :: mod "../../std/std.vl"
-use std::matrix.{matmul, frobenius_sq}
 
 near :: fn(a: f64, b: f64) -> bool {
     diff := a - b
@@ -422,11 +421,11 @@ main :: fn() -> i32 {
     mut rep := 0
     while rep < reps {
         a[0] = -2.0 + shift
-        matmul(a, b, mut out, n)
+        a.matmul(b, mut out, n)
         shift += 0.0009765625
         rep += 1
     }
-    if !near(frobenius_sq(out, n), 56827014.078280896) {
+    if !near(out.frobenius_sq(n), 56827014.078280896) {
         return 1
     }
     println("matrix ok")

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use vela_ast::{ExprId, FnDecl};
-use vela_base::{DiagSink, Span, Symbol};
+use vela_base::{DiagSink, Idx, Span, Symbol};
 use vela_types::types::TypeId;
 use vela_types::{CheckedProgram, DefDecl, FnSig, ModuleId};
 
@@ -18,6 +18,7 @@ pub struct LoopCtx {
     pub break_bb: BlockId,
     pub continue_bb: BlockId,
     pub scope_depth: usize,
+    pub result: Option<LocalId>,
 }
 
 pub struct Lowerer<'a> {
@@ -38,10 +39,9 @@ pub struct Lowerer<'a> {
 
 impl<'a> Lowerer<'a> {
     pub fn new(checked: &'a mut CheckedProgram, key: MonoKey, diags: &'a mut DiagSink) -> Self {
-        let (module, decl, sig) = source_fn(checked, &key);
+        let (module, decl, sig, name) = source_fn(checked, &key);
         let unit = checked.program.module(module).unit;
         let subst = ResolvedSubst::from_key(&key);
-        let name = checked.program.interner.resolve(decl.name).to_owned();
         let span = decl.span;
         let mut lowerer = Self {
             checked,
@@ -300,7 +300,7 @@ impl<'a> Lowerer<'a> {
     }
 }
 
-fn source_fn(checked: &CheckedProgram, key: &MonoKey) -> (ModuleId, FnDecl, FnSig) {
+fn source_fn(checked: &CheckedProgram, key: &MonoKey) -> (ModuleId, FnDecl, FnSig, String) {
     match key.callee {
         CalleeRef::Function(def) => {
             let info = checked.program.def(def);
@@ -311,8 +311,10 @@ fn source_fn(checked: &CheckedProgram, key: &MonoKey) -> (ModuleId, FnDecl, FnSi
                 generics: Vec::new(),
                 params: Vec::new(),
                 ret: checked.types.unit,
+                bounds: Vec::new(),
             });
-            (info.module, decl, sig)
+            let name = checked.program.interner.resolve(decl.name).to_owned();
+            (info.module, decl, sig, name)
         }
         CalleeRef::Method {
             impl_index,
@@ -320,7 +322,59 @@ fn source_fn(checked: &CheckedProgram, key: &MonoKey) -> (ModuleId, FnDecl, FnSi
         } => {
             let info = &checked.impls[impl_index];
             let (decl, sig) = info.methods[method_index].clone();
-            (info.module, decl, sig)
+            let name = checked.program.interner.resolve(decl.name).to_owned();
+            (info.module, decl, sig, name)
         }
+        CalleeRef::Lambda { unit, module, expr } => lambda_fn(checked, unit, module, expr),
     }
+}
+
+fn lambda_fn(
+    checked: &CheckedProgram,
+    unit: usize,
+    module: ModuleId,
+    expr: vela_ast::ExprId,
+) -> (ModuleId, FnDecl, FnSig, String) {
+    let kind = checked.program.units[unit].unit.expr(expr).kind.clone();
+    let vela_ast::ExprKind::Lambda {
+        params,
+        ret,
+        body,
+        span,
+    } = kind
+    else {
+        panic!("lambda MIR source is not a lambda");
+    };
+    let fn_ty = checked
+        .expr_types
+        .get(&(unit, expr))
+        .copied()
+        .unwrap_or(checked.types.error);
+    let fn_ty = checked.types.resolve_var(fn_ty);
+    let (sig_params, sig_ret) = match checked.types.kind(fn_ty).clone() {
+        vela_types::types::TypeKind::Fn { params, ret } => (params, ret),
+        _ => (Vec::new(), checked.types.unit),
+    };
+    let name_sym = checked
+        .program
+        .interner
+        .resolve(checked.program.defs[0].name);
+    let _ = name_sym;
+    let decl = FnDecl {
+        name: vela_base::Symbol::from_usize(0),
+        is_pub: false,
+        type_params: Vec::new(),
+        params,
+        ret,
+        where_bounds: Vec::new(),
+        body: Some(body),
+        span,
+    };
+    let sig = FnSig {
+        generics: Vec::new(),
+        params: sig_params,
+        ret: sig_ret,
+        bounds: Vec::new(),
+    };
+    (module, decl, sig, format!("lambda_{}", expr.0))
 }

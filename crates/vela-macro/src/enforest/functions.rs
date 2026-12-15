@@ -140,7 +140,8 @@ impl<'a> Enforester<'a> {
             );
             return (Vec::new(), Vec::new());
         };
-        let parsed: Vec<_> = groups
+        let normalized = self.normalize_type_groups(&groups);
+        let parsed: Vec<_> = normalized
             .iter()
             .filter_map(|group| self.parse_fn_param(group))
             .collect();
@@ -179,6 +180,8 @@ impl<'a> Enforester<'a> {
     }
 
     pub(super) fn parse_block_groups(&mut self, span: Span, groups: &[Group<ShrubId>]) -> ExprId {
+        let normalized = self.normalize_block_groups(groups);
+        let groups = &normalized;
         let block_scope = self.fresh_scope();
         self.ambient.push(block_scope);
         let predecl = self.predeclare_groups(groups);

@@ -10,7 +10,9 @@ mod expr;
 mod expr_control;
 mod expr_postfix;
 mod functions;
+mod groups;
 mod impls;
+mod macro_args;
 mod macros;
 mod modules;
 mod ops;
@@ -101,8 +103,8 @@ impl<'a> Enforester<'a> {
         let top_groups = self.tree.top_groups.clone();
         let predecl = self.predeclare_groups(&top_groups);
         for (idx, group) in top_groups.iter().enumerate() {
-            let item = self.lower_top_group(idx, group, &predecl);
-            self.unit.items.push(item);
+            let items = self.lower_top_groups(idx, group, &predecl);
+            self.unit.items.extend(items);
         }
         self.ambient.pop();
         let bindings = self.bindings.iter().map(VariableBinding::info).collect();
@@ -111,6 +113,27 @@ impl<'a> Enforester<'a> {
             bindings,
             resolutions: self.resolutions,
         }
+    }
+
+    pub(super) fn lower_top_groups(
+        &mut self,
+        idx: usize,
+        group: &Group<ShrubId>,
+        predecl: &HashMap<usize, vela_ast::Item>,
+    ) -> Vec<vela_ast::Item> {
+        if let Some(item) = predecl.get(&idx) {
+            return vec![item.clone()];
+        }
+        if let Some(groups) = self.try_expand_item_macro_groups(&group.items) {
+            return groups
+                .into_iter()
+                .map(|items| {
+                    let span = self.span_of_items(&items, group.span);
+                    self.lower_group_body(&Group { items, span })
+                })
+                .collect();
+        }
+        vec![self.lower_top_group(idx, group, predecl)]
     }
 
     pub(super) fn lower_top_group(
@@ -122,6 +145,10 @@ impl<'a> Enforester<'a> {
         if let Some(item) = predecl.get(&idx) {
             return item.clone();
         }
+        self.lower_group_body(group)
+    }
+
+    fn lower_group_body(&mut self, group: &Group<ShrubId>) -> vela_ast::Item {
         if self.is_use_group(&group.items) {
             return self.parse_use_decl(&group.items, group.span);
         }

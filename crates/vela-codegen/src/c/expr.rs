@@ -85,6 +85,12 @@ impl CEmitter<'_> {
     fn c_constant(&mut self, constant: &Constant) -> Result<String, CodegenError> {
         match constant {
             Constant::Unit { .. } => Ok("0".to_owned()),
+            Constant::FnRef { key, .. } => self
+                .program
+                .index
+                .get(key)
+                .map(|id| format!("vela_fn_{}", id.0))
+                .ok_or_else(|| CodegenError::new("function value was not monomorphized")),
             Constant::Literal { value, ty } => match value {
                 Literal::Int(value) => Ok(format!("(({}){value})", self.types.ctype(*ty)?)),
                 Literal::Float(symbol) => Ok(self
@@ -130,6 +136,11 @@ impl CEmitter<'_> {
                 let right = self.c_operand(body, rhs)?;
                 Ok(format!("({left} {} {right})", binary_op(*op)?))
             }
+            Rvalue::Cast { operand } => {
+                let value = self.c_operand(body, operand)?;
+                let target = self.types.ctype(result_ty)?;
+                Ok(format!("(({target})({value}))"))
+            }
             Rvalue::Unary { op, operand } => {
                 let value = self.c_operand(body, operand)?;
                 let operator = match op {
@@ -142,10 +153,8 @@ impl CEmitter<'_> {
             Rvalue::Aggregate(aggregate) => self.c_aggregate(body, aggregate, result_ty),
             Rvalue::Call { callee, args } => {
                 let name = match callee {
-                    vela_mir::Callee::Indirect(_) => {
-                        return Err(CodegenError::new(
-                            "indirect calls are not supported by the C backend yet",
-                        ));
+                    vela_mir::Callee::Indirect(operand) => {
+                        format!("({})", self.c_operand(body, operand)?)
                     }
                     _ => callee_name(self.program, callee)?,
                 };

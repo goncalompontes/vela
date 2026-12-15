@@ -64,7 +64,9 @@ fn check_rvalue(ctx: &mut Ctx<'_>, rvalue: &Rvalue) {
             };
             check_access(ctx, place, access);
         }
-        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } => check_operand(ctx, operand),
+        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } | Rvalue::Cast { operand } => {
+            check_operand(ctx, operand);
+        }
         Rvalue::Binary { lhs, rhs, .. } => {
             check_operand(ctx, lhs);
             check_operand(ctx, rhs);

@@ -342,6 +342,7 @@ impl TypeChecker<'_> {
             "char" => self.store.char_ty,
             "String" => self.store.string_ty,
             "str" => self.store.str_ty,
+            "!" => self.store.never,
             _ => return None,
         })
     }

@@ -19,8 +19,16 @@ impl Lowerer<'_> {
             self.error(span, "the pipe operator is not yet supported in MIR");
             return self.unit_operand();
         }
+        let lhs_ty = self.expr_ty(lhs);
         let left = self.lower_expr(lhs);
+        if self.is_never(lhs_ty) {
+            return self.unit_operand();
+        }
+        let rhs_ty = self.expr_ty(rhs);
         let right = self.lower_expr(rhs);
+        if self.is_never(rhs_ty) {
+            return self.unit_operand();
+        }
         let ty = self.expr_ty(id);
         self.temp_rvalue(
             Rvalue::Binary {

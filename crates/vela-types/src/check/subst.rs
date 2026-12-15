@@ -197,6 +197,7 @@ impl TypeChecker<'_> {
         let DefDecl::Trait(decl) = decl else {
             return TraitInfo {
                 members: Vec::new(),
+                self_param: None,
             };
         };
         let module = self.program.def(def).module;
@@ -210,7 +211,10 @@ impl TypeChecker<'_> {
             members.push((member.name, ty));
         }
         let _ = (span, &ctx.generics);
-        let info = TraitInfo { members };
+        let info = TraitInfo {
+            members,
+            self_param: Some(self_id),
+        };
         self.trait_infos.insert(def, info.clone());
         info
     }

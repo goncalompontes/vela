@@ -235,13 +235,14 @@ impl<'a> Enforester<'a> {
         let kind = match text {
             "expr" => ParamKind::Expr,
             "ident" => ParamKind::Ident,
+            "type" => ParamKind::Type,
             "brace" => ParamKind::Brace,
             "paren" => ParamKind::Paren,
             "bracket" => ParamKind::Bracket,
             _ => {
                 self.diag(
                     self.shrub_span(id),
-                    "unknown macro parameter matcher (expected expr, ident, brace, paren, or bracket)",
+                    "unknown macro parameter matcher (expected expr, ident, type, brace, paren, or bracket)",
                 );
                 return None;
             }

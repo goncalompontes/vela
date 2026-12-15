@@ -8,10 +8,9 @@ use vela_base::{Span, Symbol};
 use vela_shrubbery::{Delimiter, Group, ShrubF, ShrubId};
 
 use super::Enforester;
-use super::scan::ExprScanner;
 use super::syntax::{Cursor, ParsedPat};
 use crate::scope::ScopeSet;
-use crate::template::{MacroDef, MacroId, ParamKind, Template};
+use crate::template::{MacroDef, MacroId, Template};
 
 impl<'a> Enforester<'a> {
     pub(super) fn expand_macro_expr(
@@ -80,7 +79,24 @@ impl<'a> Enforester<'a> {
         parsed
     }
 
-    fn expand_macro_replacement(
+    pub(super) fn try_expand_item_macro_groups(
+        &mut self,
+        items: &[ShrubId],
+    ) -> Option<Vec<Vec<ShrubId>>> {
+        let &head_id = items.first()?;
+        let sym = self.ident_symbol(head_id)?;
+        let macro_id = self.resolve_macro(crate::scope::BindingSpace::Item, head_id, sym)?;
+        let head_span = self.shrub_span(head_id);
+        let mut cur = Cursor::from_vec(items.get(1..).unwrap_or(&[]).to_vec());
+        let (_, groups) = self.expand_macro_replacement(macro_id, head_span, &mut cur)?;
+        if !cur.at_end() {
+            let span = self.cursor_span(&cur, head_span);
+            self.diag(span, "unexpected token after item macro expansion");
+        }
+        Some(groups)
+    }
+
+    pub(super) fn expand_macro_replacement(
         &mut self,
         macro_id: MacroId,
         head_span: Span,
@@ -122,6 +138,28 @@ impl<'a> Enforester<'a> {
         def: &MacroDef,
         cur: &mut Cursor,
     ) -> Option<HashMap<Symbol, Vec<ShrubId>>> {
+        if let Some(id) = cur.peek()
+            && let Some((Delimiter::Paren, groups, _)) = self.delimited_parts(id)
+        {
+            cur.next();
+            if groups.len() != def.params.len() {
+                self.diag(
+                    self.shrub_span(id),
+                    format!(
+                        "macro expects {} arguments, found {}",
+                        def.params.len(),
+                        groups.len()
+                    ),
+                );
+                return None;
+            }
+            let mut args = HashMap::new();
+            for (param, group) in def.params.iter().zip(groups.iter()) {
+                let captured = self.capture_macro_arg_items(def, param, &group.items)?;
+                args.insert(param.name, captured);
+            }
+            return Some(args);
+        }
         let mut args = HashMap::new();
         for param in &def.params {
             self.skip_commas(cur);
@@ -129,85 +167,6 @@ impl<'a> Enforester<'a> {
             args.insert(param.name, captured);
         }
         Some(args)
-    }
-
-    fn capture_macro_arg(
-        &mut self,
-        def: &MacroDef,
-        param: &crate::template::MacroParam,
-        cur: &mut Cursor,
-    ) -> Option<Vec<ShrubId>> {
-        let Some(id) = cur.peek() else {
-            let name = self.interner.resolve(param.name).to_string();
-            let macro_name = self.interner.resolve(def.name).to_string();
-            self.diag(
-                def.span,
-                format!("macro `{macro_name}` is missing argument `{name}`"),
-            );
-            return None;
-        };
-        match param.kind {
-            ParamKind::Expr => self.capture_expr_arg(cur),
-            ParamKind::Ident => self.capture_ident_arg(id, cur),
-            kind => self.capture_delim_arg(kind, id, cur),
-        }
-    }
-
-    fn capture_expr_arg(&mut self, cur: &mut Cursor) -> Option<Vec<ShrubId>> {
-        let start = cur.pos;
-        let &id = cur.items.get(start)?;
-        let end = ExprScanner::new(&self.tree, self.interner, &cur.items).extent(start);
-        if end == start {
-            self.diag(
-                self.shrub_span(id),
-                "expected expression in macro invocation",
-            );
-            return None;
-        }
-        let captured = cur.items[start..end].to_vec();
-        cur.pos = end;
-        cur.last = captured.last().copied();
-        Some(captured)
-    }
-
-    fn capture_ident_arg(&mut self, id: ShrubId, cur: &mut Cursor) -> Option<Vec<ShrubId>> {
-        if matches!(self.atom_kind(id), Some(vela_lexer::TokenKind::Ident(_))) {
-            cur.next();
-            Some(vec![id])
-        } else {
-            self.diag(self.shrub_span(id), "macro argument must be an identifier");
-            None
-        }
-    }
-
-    fn capture_delim_arg(
-        &mut self,
-        kind: ParamKind,
-        id: ShrubId,
-        cur: &mut Cursor,
-    ) -> Option<Vec<ShrubId>> {
-        let want = match kind {
-            ParamKind::Brace => Delimiter::Brace,
-            ParamKind::Paren => Delimiter::Paren,
-            ParamKind::Bracket => Delimiter::Bracket,
-            _ => return None,
-        };
-        let Some((delim, _, _)) = self.delimited_parts(id) else {
-            self.diag(
-                self.shrub_span(id),
-                "macro argument must be a delimited group",
-            );
-            return None;
-        };
-        if delim != want {
-            self.diag(
-                self.shrub_span(id),
-                "macro argument has the wrong delimiter",
-            );
-            return None;
-        }
-        cur.next();
-        Some(vec![id])
     }
 
     fn instantiate_body(

@@ -22,7 +22,6 @@ impl<A> ExprKind<A> {
                 span: *span,
             }),
             Self::Unit { span } => Some(ExprKind::Unit { span: *span }),
-            Self::Break { span } => Some(ExprKind::Break { span: *span }),
             Self::Continue { span } => Some(ExprKind::Continue { span: *span }),
             _ => None,
         }
@@ -71,6 +70,15 @@ impl<A> ExprKind<A> {
             } => ExprKind::Borrow {
                 mutable: *mutable,
                 operand: f(operand),
+                span: *span,
+            },
+            Self::Break { value, span } => ExprKind::Break {
+                value: value.as_ref().map(f),
+                span: *span,
+            },
+            Self::Cast { operand, ty, span } => ExprKind::Cast {
+                operand: f(operand),
+                ty: *ty,
                 span: *span,
             },
             Self::Assign {

@@ -6,6 +6,7 @@ use crate::layout::SourceLayout;
 use crate::pipeline::Analysis;
 use crate::render;
 
+use super::expr_ops::operator_expr_node;
 use super::{MAX_DEPTH, node, pattern_node, slot, stmt_node};
 
 pub(crate) fn expr_node(
@@ -31,7 +32,16 @@ pub(crate) fn expr_node(
             node("Path", label, Some(span), Vec::new(), layout)
         }
         ExprKind::Unit { .. } => node("Unit", "()", Some(span), Vec::new(), layout),
-        ExprKind::Break { .. } => node("Break", String::new(), Some(span), Vec::new(), layout),
+        ExprKind::Break { value, .. } => {
+            let children = value.map_or_else(Vec::new, |value| {
+                vec![slot(
+                    "value",
+                    expr_node(analysis, layout, value, depth + 1),
+                    layout,
+                )]
+            });
+            node("Break", String::new(), Some(span), children, layout)
+        }
         ExprKind::Continue { .. } => {
             node("Continue", String::new(), Some(span), Vec::new(), layout)
         }
@@ -41,6 +51,7 @@ pub(crate) fn expr_node(
         ExprKind::Unary { .. }
         | ExprKind::Binary { .. }
         | ExprKind::Borrow { .. }
+        | ExprKind::Cast { .. }
         | ExprKind::Assign { .. } => operator_expr_node(analysis, layout, &expr.kind, span, depth),
         ExprKind::Block { .. }
         | ExprKind::If { .. }
@@ -130,67 +141,6 @@ fn access_expr_node(
             )];
             let label = format!(".{}", render::sym(analysis, *field));
             node("Field", label, Some(span), children, layout)
-        }
-        _ => node("Expr", "…", Some(span), Vec::new(), layout),
-    }
-}
-
-fn operator_expr_node(
-    analysis: &Analysis,
-    layout: &SourceLayout,
-    kind: &ExprKind<ExprId>,
-    span: Span,
-    depth: u32,
-) -> Value {
-    match kind {
-        ExprKind::Unary { op, operand, .. } => {
-            let children = vec![slot(
-                "operand",
-                expr_node(analysis, layout, *operand, depth + 1),
-                layout,
-            )];
-            node("Unary", render::un_op(*op), Some(span), children, layout)
-        }
-        ExprKind::Binary { op, lhs, rhs, .. } => {
-            let children = vec![
-                slot("lhs", expr_node(analysis, layout, *lhs, depth + 1), layout),
-                slot("rhs", expr_node(analysis, layout, *rhs, depth + 1), layout),
-            ];
-            node("Binary", render::bin_op(*op), Some(span), children, layout)
-        }
-        ExprKind::Borrow {
-            mutable, operand, ..
-        } => {
-            let children = vec![slot(
-                "operand",
-                expr_node(analysis, layout, *operand, depth + 1),
-                layout,
-            )];
-            let keyword = if *mutable { "&mut" } else { "&" };
-            node("Borrow", keyword, Some(span), children, layout)
-        }
-        ExprKind::Assign {
-            target, op, value, ..
-        } => {
-            let children = vec![
-                slot(
-                    "target",
-                    expr_node(analysis, layout, *target, depth + 1),
-                    layout,
-                ),
-                slot(
-                    "value",
-                    expr_node(analysis, layout, *value, depth + 1),
-                    layout,
-                ),
-            ];
-            node(
-                "Assign",
-                render::assign_op(*op),
-                Some(span),
-                children,
-                layout,
-            )
         }
         _ => node("Expr", "…", Some(span), Vec::new(), layout),
     }

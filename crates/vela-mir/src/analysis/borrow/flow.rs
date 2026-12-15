@@ -87,7 +87,7 @@ pub(super) fn rvalue_origins(
 ) -> Origins {
     match rvalue {
         Rvalue::Ref { origin, .. } => BTreeSet::from([*origin]),
-        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } => {
+        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } | Rvalue::Cast { operand } => {
             operand_origins(body, checked, operand, map)
         }
         Rvalue::Call { .. } => {

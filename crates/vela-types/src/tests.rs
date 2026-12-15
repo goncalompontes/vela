@@ -363,3 +363,5 @@ fn requires_function_parameter_annotations() {
         "parameter requires a type annotation",
     );
 }
+
+mod feature_tests;

@@ -1,61 +1,67 @@
 std :: mod "../std/std.vl"
-use std::math.{gcd, lcm, pow_i32, pow_mod, is_prime, is_power_of_two, next_power_of_two, digit_sum, reverse_digits, choose_i64, integer_sqrt, triangular_i64, div_floor, div_ceil, abs_f64, sqrt_f64, hypot_f64, pow_f64}
-use std::sort.{insertion_sort, bubble_sort, selection_sort, quick_sort, merge_sort, heap_sort, sum, is_sorted, is_descending, reverse, fill, min_value, max_value, binary_search, lower_bound, upper_bound, count_value, linear_search}
-use std::option.{Option, unwrap_or as opt_or, is_some, is_none}
-use std::result.{Result, unwrap_or as res_or, is_ok, is_err, unwrap_err_or}
+use std::option.{Option}
+use std::result.{Result}
 use std::random.{Lcg, lcg}
-use std::primes.{count_below, nth, next_prime, sieve_into, sum_primes_below, prime_factors}
-use std::matrix.{identity, is_identity, matmul, transpose_into, add as madd, sub as msub, scale as mscale, trace, dot as mdot, vec_add as mvec_add, max_abs, frobenius_sq}
-use std::stats.{sum_f64, mean_f64, min_value as smin, max_value as smax, range_value, variance, stddev, covariance, correlation, sum_i32, dot_f64}
-use std::vec.{Vec2, Vec3, vec2, vec3}
+use std::vec.{Vec2, Vec3}
 
 near_f64 :: fn(a: f64, b: f64) -> bool {
-    diff := a - b
-    if diff < 0.0 {
-        diff = -diff
-    }
+    mut diff := a - b
+    if diff < 0.0 { diff = -diff }
     return diff < 0.001
 }
 
+inc :: fn(x: i32) -> i32 => x + 1
+
+twice_opt :: fn(x: i32) -> Option<i32> => Option::Some(x * 2)
+
+twice_res :: fn(x: i32) -> Result<i32, i32> => Result::Ok(x * 2)
+
+bump_err :: fn(code: i32) -> i32 => code + 1
+
 test_math :: fn() {
-    if gcd(48, 18) != 6 { panic("gcd") }
-    if lcm(21, 6) != 42 { panic("lcm") }
-    if pow_i32(2, 10) != 1024 { panic("pow_i32") }
-    if pow_mod(2, 10, 1000) != 24 { panic("pow_mod") }
-    if !is_prime(97) || is_prime(91) { panic("is_prime") }
-    if !is_power_of_two(64) || is_power_of_two(48) { panic("pow2") }
-    if next_power_of_two(33) != 64 { panic("next_pow2") }
-    if digit_sum(12345) != 15 { panic("digit_sum") }
-    if reverse_digits(12034) != 43021 { panic("reverse_digits") }
-    if choose_i64(10, 3) != 120 { panic("choose") }
-    if integer_sqrt(1000000) != 1000 { panic("isqrt") }
-    if triangular_i64(100) != 5050 { panic("triangular") }
-    if div_floor(-7, 3) != -3 { panic("div_floor") }
-    if div_ceil(-7, 3) != -2 { panic("div_ceil") }
-    if !near_f64(abs_f64(-3.5), 3.5) { panic("abs_f64") }
-    if !near_f64(sqrt_f64(81.0), 9.0) { panic("sqrt_f64") }
-    if !near_f64(hypot_f64(3.0, 4.0), 5.0) { panic("hypot") }
-    if !near_f64(pow_f64(2.0, 10), 1024.0) { panic("pow_f64") }
+    if 48.gcd(18) != 6 { panic("gcd") }
+    if 21.lcm(6) != 42 { panic("lcm") }
+    if 2.pow(10) != 1024 { panic("pow") }
+    if (2 as i64).pow_mod(10, 1000) != 24 { panic("pow_mod") }
+    if !97.is_prime() || 91.is_prime() { panic("is_prime") }
+    if !64.is_power_of_two() || 48.is_power_of_two() { panic("pow2") }
+    if 33.next_power_of_two() != 64 { panic("next_pow2") }
+    if 12345.digit_sum() != 15 { panic("digit_sum") }
+    if 12034.reverse_digits() != 43021 { panic("reverse_digits") }
+    if (10 as i64).choose(3) != 120 { panic("choose") }
+    if (1000000 as i64).integer_sqrt() != 1000 { panic("isqrt") }
+    if (100 as i64).triangular() != 5050 { panic("triangular") }
+    neg := -7
+    if neg.div_floor(3) != -3 { panic("div_floor") }
+    if neg.div_ceil(3) != -2 { panic("div_ceil") }
+    if !near_f64((-3.5).abs(), 3.5) { panic("abs_f64") }
+    if !near_f64(81.0.sqrt(), 9.0) { panic("sqrt_f64") }
+    if !near_f64(3.0.hypot(4.0), 5.0) { panic("hypot") }
+    if !near_f64(2.0.pow(10), 1024.0) { panic("pow_f64") }
+    if !near_f64(2.0.lerp(4.0, 0.5), 3.0) { panic("lerp") }
 }
 
 test_option_result :: fn() {
     o := Option::Some(9)
     if !o.is_some() || o.is_none() { panic("option methods") }
-    if o.unwrap_or(0) != 9 { panic("option unwrap method") }
-    if opt_or(Option::Some(7), 0) != 7 { panic("option or") }
+    if o.unwrap_or(0) != 9 { panic("option unwrap") }
     n: Option<i32> = Option::None
-    if n.is_some() || !is_none(n) { panic("option none") }
-    if !is_some(Option::Some(1)) { panic("option is_some") }
-    if n.or_else(Option::Some(5)).unwrap_or(0) != 5 { panic("option or_else") }
-    r := Result::Ok(11)
-    if !r.is_ok() || is_err(r) { panic("result methods") }
+    if n.is_some() || !n.is_none() { panic("option none") }
+    if n.or_else(Option::Some(5)).unwrap_or(0) != 5 { panic("or_else") }
+    if Option::Some(20).map(inc).unwrap_or(0) != 21 { panic("option map") }
+    if Option::Some(21).and_then(twice_opt).unwrap_or(0) != 42 { panic("option and_then") }
+    r: Result<i32, i32> = Result::Ok(11)
+    if !r.is_ok() || r.is_err() { panic("result methods") }
     if r.unwrap_or(0) != 11 { panic("result unwrap") }
-    e: Result<i32> = Result::Err(404)
-    if !e.is_err() || is_ok(e) { panic("result err") }
+    e: Result<i32, i32> = Result::Err(404)
+    if e.is_ok() || !e.is_err() { panic("result err") }
     if e.unwrap_err_or(0) != 404 { panic("result err code") }
-    if res_or(Result::Ok(7), 0) != 7 { panic("result or") }
-    errv: Result<i32> = Result::Err(12)
-    if unwrap_err_or(errv, 0) != 12 { panic("result free err") }
+    okv: Result<i32, i32> = Result::Ok(20)
+    if okv.map(inc).unwrap_or(0) != 21 { panic("result map") }
+    err: Result<i32, i32> = Result::Err(3)
+    if err.map_err(bump_err).unwrap_err_or(0) != 4 { panic("result map_err") }
+    ok2: Result<i32, i32> = Result::Ok(21)
+    if ok2.and_then(twice_res).unwrap_or(0) != 42 { panic("result and_then") }
 }
 
 test_random :: fn() {
@@ -73,95 +79,98 @@ test_random :: fn() {
 
 test_sorting :: fn() {
     mut a := [5, 1, 4, 2, 3]
-    insertion_sort(mut a, 5)
-    if !is_sorted(a, 5) || sum(a, 5) != 15 { panic("insertion") }
+    a.insertion_sort(5)
+    if !a.is_sorted(5) || a.sum(5) != 15 { panic("insertion") }
     mut b := [9, -1, 3, 7, 0, 2]
-    bubble_sort(mut b, 6)
-    if !is_sorted(b, 6) { panic("bubble") }
-    if min_value(b, 6) != -1 || max_value(b, 6) != 9 { panic("minmax") }
+    b.bubble_sort(6)
+    if !b.is_sorted(6) { panic("bubble") }
+    if b.min_value(6) != -1 || b.max_value(6) != 9 { panic("minmax") }
     mut c := [8, 2, 6, 4, 1, 7, 3, 5]
-    selection_sort(mut c, 8)
-    if !is_sorted(c, 8) { panic("selection") }
+    c.selection_sort(8)
+    if !c.is_sorted(8) { panic("selection") }
     mut d := [12, 3, 9, 1, 15, 7, 4]
-    quick_sort(mut d, 0, 6)
-    if !is_sorted(d, 7) { panic("quick") }
+    d.quick_sort(0, 6)
+    if !d.is_sorted(7) { panic("quick") }
     mut e := [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
     mut buf := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    merge_sort(mut e, mut buf, 0, 9)
-    if !is_sorted(e, 10) { panic("merge") }
+    e.merge_sort(mut buf, 0, 9)
+    if !e.is_sorted(10) { panic("merge") }
     mut f := [4, 10, 3, 5, 1, 8, 2, 9, 6, 7]
-    heap_sort(mut f, 10)
-    if !is_sorted(f, 10) { panic("heap") }
-    reverse(mut f, 10)
-    if !is_descending(f, 10) { panic("reverse") }
-    if binary_search(a, 5, 4) != 3 { panic("binary_search") }
-    if linear_search(a, 5, 5) != 4 { panic("linear_search") }
-    if lower_bound(a, 5, 4) != 3 { panic("lower_bound") }
-    if upper_bound(a, 5, 4) != 4 { panic("upper_bound") }
-    if count_value([1, 2, 1, 3, 1], 5, 1) != 3 { panic("count_value") }
-    fill(mut buf, 5, 7)
-    if sum(buf, 5) != 35 { panic("fill") }
+    f.heap_sort(10)
+    if !f.is_sorted(10) { panic("heap") }
+    f.reverse(10)
+    if !f.is_descending(10) { panic("reverse") }
+    if a.binary_search(5, 4) != 3 { panic("binary_search") }
+    if a.linear_search(5, 5) != 4 { panic("linear_search") }
+    if a.lower_bound(5, 4) != 3 { panic("lower_bound") }
+    if a.upper_bound(5, 4) != 4 { panic("upper_bound") }
+    vals := [1, 2, 1, 3, 1]
+    if vals.count_value(5, 1) != 3 { panic("count_value") }
+    buf.fill(5, 7)
+    if buf.sum(5) != 35 { panic("fill") }
 }
 
 test_primes :: fn() {
-    if count_below(100) != 25 { panic("count_below") }
-    if nth(24) != 97 { panic("nth") }
-    if next_prime(13) != 17 { panic("next_prime") }
-    if sum_primes_below(10) != 17 { panic("sum_primes") }
+    if 100.count_primes_below() != 25 { panic("count_below") }
+    if 24.nth_prime() != 97 { panic("nth") }
+    if 13.next_prime() != 17 { panic("next_prime") }
+    if 10.sum_primes_below() != 17 { panic("sum_primes") }
     mut out := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    count := sieve_into(mut out, 30)
+    count := 30.sieve_primes_into(mut out)
     if count != 10 || out[9] != 29 { panic("sieve") }
     mut factors := [0, 0, 0, 0, 0, 0, 0, 0]
-    nf := prime_factors(360, mut factors)
+    nf := 360.prime_factors(mut factors)
     if nf != 6 || factors[0] != 2 || factors[5] != 5 { panic("factors") }
 }
 
 test_matrix :: fn() {
     mut ident := [0.0, 0.0, 0.0, 0.0]
-    identity(mut ident, 2)
-    if !is_identity(ident, 2) { panic("identity") }
+    ident.identity(2)
+    if !ident.is_identity(2) { panic("identity") }
     mut a := [1.0, 2.0, 3.0, 4.0]
     mut out := [0.0, 0.0, 0.0, 0.0]
-    matmul(a, ident, mut out, 2)
+    a.matmul(ident, mut out, 2)
     if !near_f64(out[0], 1.0) || !near_f64(out[3], 4.0) { panic("matmul ident") }
-    if !near_f64(trace(a, 2), 5.0) { panic("trace") }
-    transpose_into(a, mut out, 2)
+    if !near_f64(a.trace(2), 5.0) { panic("trace") }
+    a.transpose_into(mut out, 2)
     if !near_f64(out[1], 3.0) || !near_f64(out[2], 2.0) { panic("transpose") }
     mut b := [5.0, 6.0, 7.0, 8.0]
-    madd(a, b, mut out, 2)
-    if !near_f64(out[0], 6.0) { panic("madd") }
-    msub(b, a, mut out, 2)
-    if !near_f64(out[3], 4.0) { panic("msub") }
-    mscale(a, 2.0, mut out, 2)
-    if !near_f64(out[3], 8.0) { panic("mscale") }
-    if !near_f64(mdot(a, b, 4), 70.0) { panic("mdot") }
-    if !near_f64(max_abs([-1.0, 5.0, -8.0, 2.0], 2), 8.0) { panic("max_abs") }
+    a.add(b, mut out, 2)
+    if !near_f64(out[0], 6.0) { panic("add") }
+    b.sub(a, mut out, 2)
+    if !near_f64(out[3], 4.0) { panic("sub") }
+    a.scale(2.0, mut out, 2)
+    if !near_f64(out[3], 8.0) { panic("scale") }
+    if !near_f64(a.dot(b, 4), 70.0) { panic("dot") }
+    mut neg := [-1.0, 5.0, -8.0, 2.0]
+    if !near_f64(neg.max_abs(2), 8.0) { panic("max_abs") }
     mut va := [1.0, 2.0]
     mut vb := [3.0, 4.0]
     mut vc := [0.0, 0.0]
-    mvec_add(va, vb, mut vc, 2)
+    va.vec_add(vb, mut vc, 2)
     if !near_f64(vc[1], 6.0) { panic("vec_add") }
-    if !near_f64(frobenius_sq(a, 2), 30.0) { panic("frobenius") }
+    if !near_f64(a.frobenius_sq(2), 30.0) { panic("frobenius") }
 }
 
 test_stats :: fn() {
     mut xs := [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
-    if !near_f64(mean_f64(xs, 8), 5.0) { panic("mean") }
-    if !near_f64(sum_f64(xs, 8), 40.0) { panic("sum_f64") }
-    if !near_f64(smin(xs, 8), 2.0) || !near_f64(smax(xs, 8), 9.0) { panic("stats minmax") }
-    if !near_f64(range_value(xs, 8), 7.0) { panic("range") }
-    if !near_f64(variance(xs, 8), 4.571) { panic("variance") }
-    if !near_f64(stddev(xs, 8), 2.138) { panic("stddev") }
+    if !near_f64(xs.mean(8), 5.0) { panic("mean") }
+    if !near_f64(xs.sum(8), 40.0) { panic("sum_f64") }
+    if !near_f64(xs.min_value(8), 2.0) || !near_f64(xs.max_value(8), 9.0) { panic("stats minmax") }
+    if !near_f64(xs.range_value(8), 7.0) { panic("range") }
+    if !near_f64(xs.variance(8), 4.571) { panic("variance") }
+    if !near_f64(xs.stddev(8), 2.138) { panic("stddev") }
     mut ys := [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
-    if !near_f64(covariance(xs, ys, 8), 4.857) { panic("covariance") }
-    if !near_f64(correlation(xs, ys, 8), 0.927) { panic("correlation") }
-    if sum_i32([1, 2, 3, 4], 4) != 10 { panic("sum_i32") }
-    if !near_f64(dot_f64([1.0, 2.0], [3.0, 4.0], 2), 11.0) { panic("dot_f64") }
+    if !near_f64(xs.covariance(ys, 8), 4.857) { panic("covariance") }
+    if !near_f64(xs.correlation(ys, 8), 0.927) { panic("correlation") }
+    ints := [1, 2, 3, 4]
+    if ints.sum_i32(4) != 10 { panic("sum_i32") }
+    if !near_f64([1.0, 2.0].dot_product([3.0, 4.0], 2), 11.0) { panic("dot_product") }
 }
 
 test_vec :: fn() {
-    a := vec2(3.0, 4.0)
-    b := vec2(1.0, 2.0)
+    a := Vec2.{ x: 3.0, y: 4.0 }
+    b := Vec2.{ x: 1.0, y: 2.0 }
     if !near_f64(a.length(), 5.0) { panic("vec2 len") }
     c := a.add(b)
     if !near_f64(c.x, 4.0) || !near_f64(c.y, 6.0) { panic("vec2 add") }
@@ -169,16 +178,16 @@ test_vec :: fn() {
     if !near_f64(b.scale(2.0).x, 2.0) { panic("vec2 scale") }
     if !near_f64(a.normalized().length(), 1.0) { panic("vec2 normalized") }
     if !near_f64(a.distance(b), 2.828) { panic("vec2 distance") }
-    mut m := vec2(1.0, 1.0)
+    mut m := Vec2.{ x: 1.0, y: 1.0 }
     m.add_scaled(b, 2.0)
     if !near_f64(m.x, 3.0) || !near_f64(m.y, 5.0) { panic("vec2 add_scaled") }
-    u := vec3(1.0, 0.0, 0.0)
-    v := vec3(0.0, 1.0, 0.0)
+    u := Vec3.{ x: 1.0, y: 0.0, z: 0.0 }
+    v := Vec3.{ x: 0.0, y: 1.0, z: 0.0 }
     w := u.cross(v)
     if !near_f64(w.z, 1.0) { panic("vec3 cross") }
     if !near_f64(u.dot(v), 0.0) { panic("vec3 dot") }
-    if !near_f64(vec3(2.0, 3.0, 6.0).length(), 7.0) { panic("vec3 len") }
-    mut mv := vec3(1.0, 2.0, 3.0)
+    if !near_f64(Vec3.{ x: 2.0, y: 3.0, z: 6.0 }.length(), 7.0) { panic("vec3 len") }
+    mut mv := Vec3.{ x: 1.0, y: 2.0, z: 3.0 }
     mv.add_scaled(u, 2.0)
     if !near_f64(mv.x, 3.0) { panic("vec3 add_scaled") }
 }

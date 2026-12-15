@@ -128,7 +128,7 @@ pub(super) fn collect_rvalue_uses(
         Rvalue::Ref { place, .. } | Rvalue::Len(place) | Rvalue::Discriminant(place) => {
             uses.extend(place_origins(body, checked, place, map));
         }
-        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } => {
+        Rvalue::Use(operand) | Rvalue::Unary { operand, .. } | Rvalue::Cast { operand } => {
             uses.extend(operand_origins(body, checked, operand, map));
         }
         Rvalue::Binary { lhs, rhs, .. } => {

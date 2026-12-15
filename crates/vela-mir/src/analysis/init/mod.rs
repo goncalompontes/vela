@@ -89,7 +89,7 @@ fn transfer_rvalue(
             transfer_operand(body, lhs, state, checked, diags, span);
             transfer_operand(body, rhs, state, checked, diags, span);
         }
-        Rvalue::Unary { operand, .. } => {
+        Rvalue::Unary { operand, .. } | Rvalue::Cast { operand } => {
             transfer_operand(body, operand, state, checked, diags, span);
         }
         Rvalue::Aggregate(aggregate) => {
