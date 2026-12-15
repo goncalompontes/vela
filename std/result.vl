@@ -1,0 +1,54 @@
+pub Result<T> :: data [ Ok(T) | Err(i32) ]
+
+impl<T> Result<T> {
+    pub is_ok :: fn(self: ref Self) -> bool {
+        match *self {
+            Result::Ok(_) => return true,
+            Result::Err(_) => return false,
+        }
+    }
+
+    pub is_err :: fn(self: ref Self) -> bool {
+        match *self {
+            Result::Ok(_) => return false,
+            Result::Err(_) => return true,
+        }
+    }
+
+    pub unwrap_or :: fn(self: Self, fallback: T) -> T {
+        match self {
+            Result::Ok(inner) => return inner,
+            Result::Err(_) => return fallback,
+        }
+    }
+
+    pub unwrap_err_or :: fn(self: Self, fallback: i32) -> i32 {
+        match self {
+            Result::Ok(_) => return fallback,
+            Result::Err(code) => return code,
+        }
+    }
+}
+
+pub unwrap_or :: fn<T>(value: Result<T>, fallback: T) -> T {
+    match value {
+        Result::Ok(inner) => return inner,
+        Result::Err(_) => return fallback,
+    }
+}
+
+pub is_ok :: fn<T>(value: ref Result<T>) -> bool {
+    match *value {
+        Result::Ok(_) => return true,
+        Result::Err(_) => return false,
+    }
+}
+
+pub is_err :: fn<T>(value: ref Result<T>) -> bool => !is_ok(value)
+
+pub unwrap_err_or :: fn<T>(value: Result<T>, fallback: i32) -> i32 {
+    match value {
+        Result::Ok(_) => return fallback,
+        Result::Err(code) => return code,
+    }
+}

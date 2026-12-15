@@ -1,0 +1,20 @@
+fib :: fn(n: i32) -> i32 {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+main :: fn() -> i32 {
+    mut total := 0
+    mut n := 20
+    while n <= 35 {
+        total += fib(n)
+        n += 1
+    }
+    if total != 24146871 {
+        return 1
+    }
+    println("fib ok")
+    return 0
+}

@@ -1,0 +1,38 @@
+main :: fn() -> i32 {
+    mut total_inside := 0
+    mut rep := 0
+    while rep < 2 {
+        mut inside := 0
+        mut cy := -1.5
+        mut py := 0
+        while py < 400 {
+            mut cx := -2.0
+            mut px := 0
+            while px < 400 {
+                mut zr := 0.0
+                mut zi := 0.0
+                mut iter := 0
+                while iter < 100 && zr * zr + zi * zi <= 4.0 {
+                    zr2 := zr * zr - zi * zi + cx
+                    zi = 2.0 * zr * zi + cy
+                    zr = zr2
+                    iter += 1
+                }
+                if iter >= 100 {
+                    inside += 1
+                }
+                cx += 0.0075
+                px += 1
+            }
+            cy += 0.0075
+            py += 1
+        }
+        total_inside += inside
+        rep += 1
+    }
+    if total_inside != 54996 {
+        return 1
+    }
+    println("mandelbrot ok")
+    return 0
+}

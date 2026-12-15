@@ -1,0 +1,11 @@
+// Standard library facade. Import with `std :: mod "std/std.vl"`.
+
+pub math :: mod "math.vl"
+pub option :: mod "option.vl"
+pub result :: mod "result.vl"
+pub random :: mod "random.vl"
+pub sort :: mod "sort.vl"
+pub primes :: mod "primes.vl"
+pub matrix :: mod "matrix.vl"
+pub stats :: mod "stats.vl"
+pub vec :: mod "vec.vl"

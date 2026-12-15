@@ -5,7 +5,7 @@
 
 **Vela** (`.vl`) is an AOT-compiled systems programming language bootstrapped in Rust. It blends imperative control and zero-cost abstractions with functional expressiveness.
 
-> Vela is under active development. The C bootstrap backend can build and run native programs today; QBE, effects, layout optimization, and the full standard library are still ahead.
+> Vela is under active development. The C bootstrap backend can build and run native programs today; QBE, effects, layout optimization, and the full standard library are still ahead. A pure-Vela standard library seed lives in [`std/`](std/std.vl).
 
 ## Core Pillars
 
@@ -48,6 +48,25 @@ cargo run -p velac -- run program.vl          # compile and execute
 cargo run -p velac -- shrub --dot program.vl | dot -Tsvg > shrub.svg
 cargo run -p velac -- playground              # live AST/shrubbery/token explorer at :7878
 ```
+
+## Standard Library & Benchmarks
+
+The initial standard library is written entirely in Vela and lives under `std/`
+(`math`, `option`, `result`, `random`, `sort`, `primes`, `matrix`, `stats`,
+`vec`). Import the facade with:
+
+```text
+std :: mod "std/std.vl"
+```
+
+Run the standard library checks and cross-language benchmarks with:
+
+```bash
+cargo run --release -p velac -- run tests/stdlib.vl
+python3 benchmarks/run.py
+```
+
+See [benchmarks/README.md](benchmarks/README.md) for methodology and results.
 
 ## Contributing
 

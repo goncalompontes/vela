@@ -1,0 +1,300 @@
+pub swap :: fn(xs: mut [i32], i: i32, j: i32) {
+    tmp := xs[i]
+    xs[i] = xs[j]
+    xs[j] = tmp
+}
+
+pub fill :: fn(xs: mut [i32], n: i32, value: i32) -> i32 {
+    mut i := 0
+    while i < n {
+        xs[i] = value
+        i += 1
+    }
+    return i
+}
+
+pub sum :: fn(xs: ref [i32], n: i32) -> i32 {
+    mut total := 0
+    mut i := 0
+    while i < n {
+        total += xs[i]
+        i += 1
+    }
+    return total
+}
+
+pub min_value :: fn(xs: ref [i32], n: i32) -> i32 {
+    mut best := xs[0]
+    mut i := 1
+    while i < n {
+        if xs[i] < best {
+            best = xs[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+pub max_value :: fn(xs: ref [i32], n: i32) -> i32 {
+    mut best := xs[0]
+    mut i := 1
+    while i < n {
+        if xs[i] > best {
+            best = xs[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+pub is_sorted :: fn(xs: ref [i32], n: i32) -> bool {
+    mut i := 1
+    while i < n {
+        if xs[i - 1] > xs[i] {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+pub reverse :: fn(xs: mut [i32], n: i32) {
+    mut lo := 0
+    mut hi := n - 1
+    while lo < hi {
+        swap(xs, lo, hi)
+        lo += 1
+        hi -= 1
+    }
+}
+
+pub bubble_sort :: fn(xs: mut [i32], count: i32) {
+    mut n := count
+    while n > 1 {
+        mut i := 0
+        while i + 1 < n {
+            if xs[i] > xs[i + 1] {
+                swap(xs, i, i + 1)
+            }
+            i += 1
+        }
+        n -= 1
+    }
+}
+
+pub insertion_sort :: fn(xs: mut [i32], n: i32) {
+    mut i := 1
+    while i < n {
+        key := xs[i]
+        mut j := i - 1
+        while j >= 0 && xs[j] > key {
+            xs[j + 1] = xs[j]
+            j -= 1
+        }
+        xs[j + 1] = key
+        i += 1
+    }
+}
+
+pub selection_sort :: fn(xs: mut [i32], n: i32) {
+    mut i := 0
+    while i < n {
+        mut best := i
+        mut j := i + 1
+        while j < n {
+            if xs[j] < xs[best] {
+                best = j
+            }
+            j += 1
+        }
+        if best != i {
+            swap(xs, i, best)
+        }
+        i += 1
+    }
+}
+
+pub binary_search :: fn(xs: ref [i32], n: i32, target: i32) -> i32 {
+    mut lo := 0
+    mut hi := n - 1
+    while lo <= hi {
+        mid := lo + (hi - lo) / 2
+        if xs[mid] == target {
+            return mid
+        }
+        if xs[mid] < target {
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return -1
+}
+
+pub linear_search :: fn(xs: ref [i32], n: i32, target: i32) -> i32 {
+    mut i := 0
+    while i < n {
+        if xs[i] == target {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+pub quick_sort :: fn(xs: mut [i32], lo: i32, hi: i32) {
+    if lo >= hi {
+        return
+    }
+    pivot := xs[hi]
+    mut i := lo
+    mut j := lo
+    while j < hi {
+        if xs[j] < pivot {
+            swap(xs, i, j)
+            i += 1
+        }
+        j += 1
+    }
+    swap(xs, i, hi)
+    quick_sort(xs, lo, i - 1)
+    quick_sort(xs, i + 1, hi)
+}
+
+pub merge_ranges :: fn(
+    xs: mut [i32],
+    buf: mut [i32],
+    lo: i32,
+    mid: i32,
+    hi: i32
+) {
+    mut i := lo
+    mut j := mid + 1
+    mut k := lo
+    while i <= mid && j <= hi {
+        if xs[i] <= xs[j] {
+            buf[k] = xs[i]
+            i += 1
+        } else {
+            buf[k] = xs[j]
+            j += 1
+        }
+        k += 1
+    }
+    while i <= mid {
+        buf[k] = xs[i]
+        i += 1
+        k += 1
+    }
+    while j <= hi {
+        buf[k] = xs[j]
+        j += 1
+        k += 1
+    }
+    mut t := lo
+    while t <= hi {
+        xs[t] = buf[t]
+        t += 1
+    }
+}
+
+pub merge_sort :: fn(xs: mut [i32], buf: mut [i32], lo: i32, hi: i32) {
+    if lo >= hi {
+        return
+    }
+    mid := lo + (hi - lo) / 2
+    merge_sort(xs, buf, lo, mid)
+    merge_sort(xs, buf, mid + 1, hi)
+    merge_ranges(xs, buf, lo, mid, hi)
+}
+
+sift_down :: fn(xs: mut [i32], root: i32, end: i32) {
+    mut current := root
+    mut done := false
+    while !done {
+        left := current * 2 + 1
+        if left > end {
+            done = true
+        } else {
+            mut largest := left
+            right := left + 1
+            if right <= end && xs[right] > xs[left] {
+                largest = right
+            }
+            if xs[current] < xs[largest] {
+                swap(xs, current, largest)
+                current = largest
+            } else {
+                done = true
+            }
+        }
+    }
+}
+
+pub heap_sort :: fn(xs: mut [i32], n: i32) {
+    if n <= 1 {
+        return
+    }
+    mut start := n / 2 - 1
+    while start >= 0 {
+        sift_down(xs, start, n - 1)
+        start -= 1
+    }
+    mut end := n - 1
+    while end > 0 {
+        swap(xs, 0, end)
+        end -= 1
+        sift_down(xs, 0, end)
+    }
+}
+
+pub lower_bound :: fn(xs: ref [i32], n: i32, target: i32) -> i32 {
+    mut lo := 0
+    mut hi := n
+    while lo < hi {
+        mid := lo + (hi - lo) / 2
+        if xs[mid] < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub upper_bound :: fn(xs: ref [i32], n: i32, target: i32) -> i32 {
+    mut lo := 0
+    mut hi := n
+    while lo < hi {
+        mid := lo + (hi - lo) / 2
+        if xs[mid] <= target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub count_value :: fn(xs: ref [i32], n: i32, target: i32) -> i32 {
+    mut total := 0
+    mut i := 0
+    while i < n {
+        if xs[i] == target {
+            total += 1
+        }
+        i += 1
+    }
+    return total
+}
+
+pub is_descending :: fn(xs: ref [i32], n: i32) -> bool {
+    mut i := 1
+    while i < n {
+        if xs[i - 1] < xs[i] {
+            return false
+        }
+        i += 1
+    }
+    return true
+}

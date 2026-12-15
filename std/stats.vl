@@ -1,0 +1,131 @@
+count_to_f64 :: fn(n: i32) -> f64 {
+    mut value := 0.0
+    mut i := 0
+    while i < n {
+        value = value + 1.0
+        i += 1
+    }
+    return value
+}
+
+pub sum_f64 :: fn(xs: ref [f64], n: i32) -> f64 {
+    mut total := 0.0
+    mut i := 0
+    while i < n {
+        total = total + xs[i]
+        i += 1
+    }
+    return total
+}
+
+pub mean_f64 :: fn(xs: ref [f64], n: i32) -> f64 {
+    if n <= 0 {
+        return 0.0
+    }
+    return sum_f64(xs, n) / count_to_f64(n)
+}
+
+pub min_value :: fn(xs: ref [f64], n: i32) -> f64 {
+    if n <= 0 {
+        return 0.0
+    }
+    mut best := xs[0]
+    mut i := 1
+    while i < n {
+        if xs[i] < best {
+            best = xs[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+pub max_value :: fn(xs: ref [f64], n: i32) -> f64 {
+    if n <= 0 {
+        return 0.0
+    }
+    mut best := xs[0]
+    mut i := 1
+    while i < n {
+        if xs[i] > best {
+            best = xs[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+pub range_value :: fn(xs: ref [f64], n: i32) -> f64 => max_value(xs, n) - min_value(xs, n)
+
+pub variance :: fn(xs: ref [f64], n: i32) -> f64 {
+    if n <= 1 {
+        return 0.0
+    }
+    mean := mean_f64(xs, n)
+    mut total := 0.0
+    mut i := 0
+    while i < n {
+        diff := xs[i] - mean
+        total = total + diff * diff
+        i += 1
+    }
+    return total / count_to_f64(n - 1)
+}
+
+sqrt_newton :: fn(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0
+    }
+    mut guess := x
+    mut i := 0
+    while i < 32 {
+        guess = 0.5 * (guess + x / guess)
+        i += 1
+    }
+    return guess
+}
+
+pub stddev :: fn(xs: ref [f64], n: i32) -> f64 => sqrt_newton(variance(xs, n))
+
+pub covariance :: fn(left: ref [f64], right: ref [f64], n: i32) -> f64 {
+    if n <= 1 {
+        return 0.0
+    }
+    mean_l := mean_f64(left, n)
+    mean_r := mean_f64(right, n)
+    mut total := 0.0
+    mut i := 0
+    while i < n {
+        total = total + (left[i] - mean_l) * (right[i] - mean_r)
+        i += 1
+    }
+    return total / count_to_f64(n - 1)
+}
+
+pub correlation :: fn(left: ref [f64], right: ref [f64], n: i32) -> f64 {
+    denom := stddev(left, n) * stddev(right, n)
+    if denom == 0.0 {
+        return 0.0
+    }
+    return covariance(left, right, n) / denom
+}
+
+pub sum_i32 :: fn(xs: ref [i32], n: i32) -> i32 {
+    mut total := 0
+    mut i := 0
+    while i < n {
+        total = total + xs[i]
+        i += 1
+    }
+    return total
+}
+
+pub dot_f64 :: fn(left: ref [f64], right: ref [f64], n: i32) -> f64 {
+    mut total := 0.0
+    mut i := 0
+    while i < n {
+        total = total + left[i] * right[i]
+        i += 1
+    }
+    return total
+}

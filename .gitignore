@@ -6,3 +6,5 @@ node_modules/
 *.o
 *.out
 a.out
+
+/benchmarks/build/

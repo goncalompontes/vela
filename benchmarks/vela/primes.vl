@@ -1,0 +1,17 @@
+std :: mod "../../std/std.vl"
+use std::primes.{count_below}
+
+main :: fn() -> i32 {
+    mut total := 0
+    mut rep := 0
+    while rep < 5 {
+        limit := 200000 - rep
+        total += count_below(limit)
+        rep += 1
+    }
+    if total != 89916 {
+        return 1
+    }
+    println("primes ok")
+    return 0
+}

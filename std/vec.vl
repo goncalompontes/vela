@@ -1,0 +1,111 @@
+pub Vec2 :: data { x: f64, y: f64 }
+pub Vec3 :: data { x: f64, y: f64, z: f64 }
+
+sqrt_newton :: fn(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0
+    }
+    mut guess := x
+    mut i := 0
+    while i < 32 {
+        guess = 0.5 * (guess + x / guess)
+        i += 1
+    }
+    return guess
+}
+
+impl Vec2 {
+    pub add :: fn(self: ref Self, other: ref Self) -> Vec2 {
+        return Vec2.{ x: self.x + other.x, y: self.y + other.y }
+    }
+
+    pub sub :: fn(self: ref Self, other: ref Self) -> Vec2 {
+        return Vec2.{ x: self.x - other.x, y: self.y - other.y }
+    }
+
+    pub scale :: fn(self: ref Self, factor: f64) -> Vec2 {
+        return Vec2.{ x: self.x * factor, y: self.y * factor }
+    }
+
+    pub dot :: fn(self: ref Self, other: ref Self) -> f64 => self.x * other.x + self.y * other.y
+
+    pub length_sq :: fn(self: ref Self) -> f64 => self.x * self.x + self.y * self.y
+
+    pub length :: fn(self: ref Self) -> f64 => sqrt_newton(self.length_sq())
+
+    pub normalized :: fn(self: ref Self) -> Vec2 {
+        len := self.length()
+        if len == 0.0 {
+            return Vec2.{ x: 0.0, y: 0.0 }
+        }
+        return Vec2.{ x: self.x / len, y: self.y / len }
+    }
+
+    pub distance :: fn(self: ref Self, other: ref Self) -> f64 {
+        dx := self.x - other.x
+        dy := self.y - other.y
+        return sqrt_newton(dx * dx + dy * dy)
+    }
+
+    pub add_scaled :: fn(self: mut Self, other: ref Self, factor: f64) {
+        self.x += other.x * factor
+        self.y += other.y * factor
+    }
+}
+
+impl Vec3 {
+    pub add :: fn(self: ref Self, other: ref Self) -> Vec3 {
+        return Vec3.{
+            x: self.x + other.x,
+            y: self.y + other.y,
+            z: self.z + other.z
+        }
+    }
+
+    pub sub :: fn(self: ref Self, other: ref Self) -> Vec3 {
+        return Vec3.{
+            x: self.x - other.x,
+            y: self.y - other.y,
+            z: self.z - other.z
+        }
+    }
+
+    pub scale :: fn(self: ref Self, factor: f64) -> Vec3 {
+        return Vec3.{
+            x: self.x * factor,
+            y: self.y * factor,
+            z: self.z * factor
+        }
+    }
+
+    pub dot :: fn(self: ref Self, other: ref Self) -> f64 => self.x * other.x + self.y * other.y + self.z * other.z
+
+    pub cross :: fn(self: ref Self, other: ref Self) -> Vec3 {
+        return Vec3.{
+            x: self.y * other.z - self.z * other.y,
+            y: self.z * other.x - self.x * other.z,
+            z: self.x * other.y - self.y * other.x
+        }
+    }
+
+    pub length_sq :: fn(self: ref Self) -> f64 => self.x * self.x + self.y * self.y + self.z * self.z
+
+    pub length :: fn(self: ref Self) -> f64 => sqrt_newton(self.length_sq())
+
+    pub normalized :: fn(self: ref Self) -> Vec3 {
+        len := self.length()
+        if len == 0.0 {
+            return Vec3.{ x: 0.0, y: 0.0, z: 0.0 }
+        }
+        return Vec3.{ x: self.x / len, y: self.y / len, z: self.z / len }
+    }
+
+    pub add_scaled :: fn(self: mut Self, other: ref Self, factor: f64) {
+        self.x += other.x * factor
+        self.y += other.y * factor
+        self.z += other.z * factor
+    }
+}
+
+pub vec2 :: fn(x: f64, y: f64) -> Vec2 => Vec2.{ x: x, y: y }
+pub vec3 :: fn(x: f64, y: f64, z: f64) -> Vec3 => Vec3.{ x: x, y: y, z: z }
