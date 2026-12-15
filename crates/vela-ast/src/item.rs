@@ -15,6 +15,12 @@ pub struct WhereBound {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attribute {
+    pub name: Symbol,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FnDecl {
     pub name: Symbol,
     pub is_pub: bool,
@@ -44,6 +50,7 @@ pub enum DataKind {
 pub struct DataDecl {
     pub name: Symbol,
     pub is_pub: bool,
+    pub attrs: Vec<Attribute>,
     pub type_params: Vec<Symbol>,
     pub kind: DataKind,
     pub span: Span,

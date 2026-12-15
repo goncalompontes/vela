@@ -99,6 +99,7 @@ impl<'a> Enforester<'a> {
         Item::Data(DataDecl {
             name: head.name,
             is_pub: head.is_pub,
+            attrs: head.attrs.clone(),
             type_params,
             kind,
             span: self.merge_span(self.shrub_span(head.name_id), body_span),
@@ -109,6 +110,7 @@ impl<'a> Enforester<'a> {
         Item::Data(DataDecl {
             name: head.name,
             is_pub: head.is_pub,
+            attrs: head.attrs.clone(),
             type_params,
             kind: DataKind::Tuple(Vec::new()),
             span,

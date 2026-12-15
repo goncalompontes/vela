@@ -19,8 +19,8 @@ pub mod unit;
 pub use expr::{ExprF, ExprKind, FieldInit, MatchArm, Param, Stmt};
 pub use ids::{ExprId, PatId, TypeExprId};
 pub use item::{
-    AliasDecl, ComptimeDecl, DataDecl, DataKind, FnDecl, ImplDecl, Item, MacroDecl, ModDecl,
-    RecordFieldDecl, TraitDecl, TraitMember, UseDecl, UseItem, WhereBound,
+    AliasDecl, Attribute, ComptimeDecl, DataDecl, DataKind, FnDecl, ImplDecl, Item, MacroDecl,
+    ModDecl, RecordFieldDecl, TraitDecl, TraitMember, UseDecl, UseItem, WhereBound,
 };
 pub use ops::{AssignOp, BinOp, Literal, UnOp};
 pub use pat::{PatF, PatKind, RecordPatField};

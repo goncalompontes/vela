@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use vela_ast::{Item, MacroDecl};
+use vela_ast::{Attribute, Item, MacroDecl};
 use vela_base::{Span, Symbol};
 use vela_lexer::TokenKind;
 use vela_shrubbery::{Delimiter, Group, ShrubId};
@@ -18,21 +18,47 @@ pub(super) struct DeclHead {
     pub name: Symbol,
     pub name_id: ShrubId,
     pub is_pub: bool,
+    pub attrs: Vec<Attribute>,
     pub type_params: Vec<Symbol>,
     pub kind: Symbol,
     pub kind_pos: usize,
 }
 
 impl<'a> Enforester<'a> {
-    pub(super) fn decl_head(&self, items: &[ShrubId]) -> Option<DeclHead> {
+    fn parse_decl_attrs(&self, items: &[ShrubId]) -> (Vec<Attribute>, usize) {
+        let mut attrs = Vec::new();
         let mut pos = 0;
+        while let Some(&id) = items.get(pos) {
+            if !matches!(self.atom_kind(id), Some(TokenKind::At)) {
+                break;
+            }
+            let Some(&name_id) = items.get(pos + 1) else {
+                break;
+            };
+            let Some(name) = self.ident_symbol(name_id) else {
+                break;
+            };
+            let span = self.merge_span(self.shrub_span(id), self.shrub_span(name_id));
+            attrs.push(Attribute { name, span });
+            pos += 2;
+            if let Some(&next) = items.get(pos)
+                && let Some((Delimiter::Paren, _, _)) = self.delimited_parts(next)
+            {
+                pos += 1;
+            }
+        }
+        (attrs, pos)
+    }
+
+    pub(super) fn decl_head(&self, items: &[ShrubId]) -> Option<DeclHead> {
+        let (attrs, mut pos) = self.parse_decl_attrs(items);
         let mut is_pub = false;
-        if let Some(&first) = items.first()
+        if let Some(&first) = items.get(pos)
             && let Some(sym) = self.ident_symbol(first)
             && self.interner.resolve(sym) == "pub"
         {
             is_pub = true;
-            pos = 1;
+            pos += 1;
         }
         let name_id = *items.get(pos)?;
         let name = self.ident_symbol(name_id)?;
@@ -47,6 +73,7 @@ impl<'a> Enforester<'a> {
             name,
             name_id,
             is_pub,
+            attrs,
             type_params,
             kind,
             kind_pos: after_params + 2,

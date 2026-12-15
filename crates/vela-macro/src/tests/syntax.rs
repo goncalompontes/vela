@@ -209,6 +209,26 @@ get :: fn(r: ref math::Point) -> i32 => (*r).x
     assert!(contains_deref(&out.unit, body));
 }
 
+#[test]
+fn parses_data_declaration_attributes() {
+    let src = "@linear Token :: data [ Open ]\n@frozen Point :: data { x: i32 }\n";
+    let (out, diags, interner) = lower(src);
+    assert!(
+        !diags.has_errors(),
+        "unexpected diags: {:?}",
+        diags.into_vec()
+    );
+    let Item::Data(token) = &out.unit.items[0] else {
+        panic!("expected Token data");
+    };
+    assert_eq!(token.attrs.len(), 1);
+    assert_eq!(interner.resolve(token.attrs[0].name), "linear");
+    let Item::Data(point) = &out.unit.items[1] else {
+        panic!("expected Point data");
+    };
+    assert_eq!(interner.resolve(point.attrs[0].name), "frozen");
+}
+
 fn stmt_expr(
     _unit: &vela_ast::SourceUnit<vela_ast::Untyped>,
     stmts: &[vela_ast::Stmt<vela_ast::ExprId>],
