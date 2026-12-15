@@ -97,6 +97,7 @@ pub struct Module {
 pub struct Unit {
     pub source: String,
     pub unit: SourceUnit<Untyped>,
+    pub path: Option<String>,
 }
 
 pub struct Program {

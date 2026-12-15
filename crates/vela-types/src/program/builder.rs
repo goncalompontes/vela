@@ -26,6 +26,7 @@ impl Builder<'_> {
         self.units.push(Unit {
             source: source.to_owned(),
             unit,
+            path: None,
         });
         self.modules.push(Module {
             id: ModuleId(0),
@@ -71,6 +72,7 @@ impl Builder<'_> {
                 self.units.push(Unit {
                     source: source.clone(),
                     unit,
+                    path: Some(filename.clone()),
                 });
                 self.loading.pop();
                 (child_items, self.units.len() - 1)
