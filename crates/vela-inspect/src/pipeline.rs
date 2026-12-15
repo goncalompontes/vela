@@ -19,12 +19,12 @@ pub struct Analysis {
     pub shrub: ShrubberyTree,
     pub enforest: EnforestOutput,
     pub diagnostics: Vec<Diag>,
-    pub typed: Option<vela_types::CheckedProgram>,
+    pub mir: Option<vela_mir::MirProgram>,
 }
 
 impl Analysis {
     /// Run the full front-end over `source`, preserving tokens, Shrubbery tree,
-    /// enforested AST, and every diagnostic.
+    /// enforested AST, MIR, and every diagnostic.
     pub fn analyze(source: &str) -> Self {
         let interner = Interner::new();
         let mut diags = DiagSink::new();
@@ -42,9 +42,24 @@ impl Analysis {
         } else {
             vela_types::check_types(source, &HashMap::new())
         };
+        let type_failed = type_diags
+            .iter()
+            .any(|diag| diag.severity == Severity::Error);
         for diag in type_diags {
             diags.push(diag);
         }
+        let mir = if type_failed {
+            None
+        } else {
+            typed.map(|checked| {
+                let mut mir_diags = DiagSink::new();
+                let program = vela_mir::build(checked, &mut mir_diags);
+                for diag in mir_diags.into_vec() {
+                    diags.push(diag);
+                }
+                program
+            })
+        };
         Self {
             source: source.to_owned(),
             interner,
@@ -52,7 +67,7 @@ impl Analysis {
             shrub,
             enforest,
             diagnostics: diags.into_vec(),
-            typed,
+            mir,
         }
     }
 
@@ -102,6 +117,25 @@ impl Analysis {
 
     pub fn ast_dot(&self) -> String {
         dot::ast(self)
+    }
+
+    pub fn mir_text(&self) -> String {
+        self.mir.as_ref().map_or_else(
+            || "MIR is unavailable (fix earlier errors first)\n".to_owned(),
+            vela_mir::MirProgram::text,
+        )
+    }
+
+    pub fn mir_json(&self) -> Value {
+        self.mir
+            .as_ref()
+            .map_or(Value::Null, vela_mir::MirProgram::json)
+    }
+
+    pub fn mir_dot(&self) -> String {
+        self.mir
+            .as_ref()
+            .map_or_else(|| "digraph mir {}\n".to_owned(), vela_mir::MirProgram::dot)
     }
 
     pub fn highlights(&self) -> Vec<crate::semantic::Highlight> {

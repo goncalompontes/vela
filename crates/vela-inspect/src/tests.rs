@@ -48,6 +48,20 @@ fn json_output_contains_tokens_shrub_ast_and_dot() {
 }
 
 #[test]
+fn mir_is_exposed_in_text_json_and_dot() {
+    let analysis = Analysis::analyze(BASICS);
+    assert!(!analysis.has_errors(), "diags: {:?}", analysis.diagnostics);
+    assert!(analysis.mir_text().contains("mir add"));
+    let json = analysis.to_json();
+    assert!(
+        json["mir"]
+            .as_array()
+            .is_some_and(|bodies| !bodies.is_empty())
+    );
+    assert!(analysis.mir_dot().contains("digraph mir"));
+}
+
+#[test]
 fn errors_are_reported_with_positions() {
     let analysis = Analysis::analyze("broken :: fn(a: i32) -> i32 {\n    return a + (1 *\n}\n");
     assert!(analysis.has_errors());

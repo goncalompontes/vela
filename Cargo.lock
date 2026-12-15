@@ -1015,6 +1015,7 @@ dependencies = [
  "vela-base",
  "vela-lexer",
  "vela-macro",
+ "vela-mir",
  "vela-shrubbery",
  "vela-types",
 ]
@@ -1045,6 +1046,16 @@ dependencies = [
  "vela-base",
  "vela-lexer",
  "vela-shrubbery",
+]
+
+[[package]]
+name = "vela-mir"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vela-ast",
+ "vela-base",
+ "vela-types",
 ]
 
 [[package]]

@@ -28,6 +28,7 @@ pub fn analysis(analysis: &Analysis, layout: &SourceLayout) -> Value {
     let shrub = shrub_tree(analysis, layout);
     let ast_dot = crate::dot::graph("vela_ast", &ast);
     let shrub_dot = crate::dot::graph("vela_shrubbery", &shrub);
+    let mir = analysis.mir_json();
     json!({
         "source": analysis.source,
         "stats": stats,
@@ -39,6 +40,7 @@ pub fn analysis(analysis: &Analysis, layout: &SourceLayout) -> Value {
         "bindings": bindings(analysis, layout),
         "astDot": ast_dot,
         "shrubDot": shrub_dot,
+        "mir": mir,
     })
 }
 

@@ -1,0 +1,13 @@
+[package]
+name = "vela-mir"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vela-base = { path = "../vela-base" }
+vela-ast = { path = "../vela-ast" }
+vela-types = { path = "../vela-types" }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

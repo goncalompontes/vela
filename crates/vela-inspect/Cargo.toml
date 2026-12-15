@@ -10,6 +10,7 @@ vela-shrubbery = { path = "../vela-shrubbery" }
 vela-ast = { path = "../vela-ast" }
 vela-macro = { path = "../vela-macro" }
 vela-types = { path = "../vela-types" }
+vela-mir = { path = "../vela-mir" }
 serde_json.workspace = true
 
 [lints]

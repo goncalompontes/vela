@@ -21,6 +21,7 @@ pub fn run(command: &Command) -> i32 {
         ),
         Command::Shrub { file, format } => run_dump(file, DumpKind::Shrub, *format),
         Command::Ast { file, format } => run_dump(file, DumpKind::Ast, *format),
+        Command::Mir { file, format } => run_dump(file, DumpKind::Mir, *format),
         Command::Playground { file, port } => run_playground(file.as_deref(), *port),
     }
 }
@@ -52,6 +53,7 @@ fn run_dump(file: &str, kind: DumpKind, format: Format) -> i32 {
                 DumpKind::Tokens => analysis.tokens_text(),
                 DumpKind::Shrub => analysis.shrub_text(),
                 DumpKind::Ast => analysis.ast_text(),
+                DumpKind::Mir => analysis.mir_text(),
             };
             print!("{text}");
         }
@@ -60,6 +62,7 @@ fn run_dump(file: &str, kind: DumpKind, format: Format) -> i32 {
                 DumpKind::Tokens => analysis.tokens_json(),
                 DumpKind::Shrub => analysis.shrub_json(),
                 DumpKind::Ast => analysis.ast_json(),
+                DumpKind::Mir => analysis.mir_json(),
             };
             match serde_json::to_string_pretty(&value) {
                 Ok(text) => println!("{text}"),
@@ -70,6 +73,7 @@ fn run_dump(file: &str, kind: DumpKind, format: Format) -> i32 {
             let dot = match kind {
                 DumpKind::Shrub => analysis.shrub_dot(),
                 DumpKind::Ast => analysis.ast_dot(),
+                DumpKind::Mir => analysis.mir_dot(),
                 DumpKind::Tokens => {
                     return fail("`tokens` does not support DOT output");
                 }

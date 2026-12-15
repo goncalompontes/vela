@@ -12,6 +12,7 @@ pub enum DumpKind {
     Tokens,
     Shrub,
     Ast,
+    Mir,
 }
 
 #[derive(Debug)]
@@ -20,6 +21,7 @@ pub enum Command {
     Tokens { file: String, json: bool },
     Shrub { file: String, format: Format },
     Ast { file: String, format: Format },
+    Mir { file: String, format: Format },
     Playground { file: Option<String>, port: u16 },
     Help,
 }
@@ -39,6 +41,7 @@ where
         "tokens" => parse_tokens(args),
         "shrub" => parse_dump(args, DumpKind::Shrub),
         "ast" => parse_dump(args, DumpKind::Ast),
+        "mir" => parse_dump(args, DumpKind::Mir),
         "playground" => parse_playground(args),
         path => Ok(Command::Check {
             file: path.to_owned(),
@@ -77,6 +80,7 @@ fn parse_dump(args: Vec<String>, kind: DumpKind) -> Result<Command, String> {
     let command = match kind {
         DumpKind::Shrub => Command::Shrub { file, format },
         DumpKind::Ast => Command::Ast { file, format },
+        DumpKind::Mir => Command::Mir { file, format },
         DumpKind::Tokens => Command::Tokens { file, json },
     };
     Ok(command)
@@ -140,6 +144,7 @@ Usage:
   velac tokens <file> [--json]    Dump lexer tokens
   velac shrub <file> [--json|--dot]  Dump the Shrubbery group tree
   velac ast <file> [--json|--dot]    Dump the enforested AST
+  velac mir <file> [--json|--dot]    Dump monomorphized MIR, loans, and origins
   velac playground [file] [--port PORT]  Open the interactive AST playground
   velac <file>                    Shorthand for `velac check <file>`
 
@@ -171,6 +176,13 @@ mod tests {
             parse(&["ast", "--dot", "a.vl"]),
             Ok(Command::Ast {
                 format: Format::Dot,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&["mir", "--json", "a.vl"]),
+            Ok(Command::Mir {
+                format: Format::Json,
                 ..
             })
         ));
